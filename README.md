@@ -5,8 +5,9 @@ endless river of posts: a menu, not an inbox. The design comes from Dynomight's
 "Feed readers have colossal screaming design issues"; [PLAN.md](PLAN.md) has the
 whole plan, and where things stand.
 
-It is early. So far you can subscribe to blogs, see their newest posts in one plain
-list, and read them in Larder itself, with pictures, footnotes, tables and math.
+It is early. So far you can subscribe to blogs, see each one's newest posts on
+Home, and read them in Larder itself, with pictures, footnotes, tables and math.
+The ranking that learns what you like comes later.
 
 ## Installing
 
@@ -25,11 +26,23 @@ post, its home page, or its feed. Larder finds the feed itself. Blogs are checke
 when the app opens and every half hour after; a blog that keeps failing is left
 alone for longer each time, and says why on the Blogs page.
 
+Home shows every blog with its three newest posts, the blogs that posted most
+recently first. The order holds still while you look at it: it is set when the
+app has caught up after opening, and again when you come back to Home after an
+hour. A post you have opened is dimmed slightly and stays where it is. Click a
+blog's name for its page, with every post it has published.
+
+Each blog has a level, set on the Blogs page (point at a blog) or on its page:
+Pinned blogs stay at the top of Home, Quiet ones stay off it, and Normal ones go
+where the order puts them. A blog that posts too much can go Quiet instead of
+being unsubscribed.
+
 | Keys | Does |
 |---|---|
 | Ctrl+L | subscribe to a blog |
 | Ctrl+R | check every blog now |
-| Ctrl+1, Ctrl+2 | Posts, Blogs |
+| Ctrl+1, Ctrl+2 | Home, Blogs |
+| Esc | back from a blog's page |
 | F11 | full screen |
 | Ctrl+Q | quit |
 

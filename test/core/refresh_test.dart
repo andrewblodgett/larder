@@ -46,7 +46,7 @@ void main() {
 
     var summary = await refresher.refreshAll(now: now);
     expect(summary.newPosts, 0);
-    expect(store.recentPosts(), hasLength(1));
+    expect(store.postsOf(store.blogs().single.id), hasLength(1));
 
     web.etag = '"v2"';
     web.pages['/feed'] = (
@@ -58,7 +58,7 @@ void main() {
     );
     summary = await refresher.refreshAll(now: now);
     expect(summary.newPosts, 1);
-    expect(store.recentPosts().first.title, 'Two');
+    expect(store.postsOf(store.blogs().single.id).first.title, 'Two');
     expect(store.feedStates().single.etag, '"v2"');
   });
 

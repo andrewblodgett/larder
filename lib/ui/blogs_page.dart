@@ -1,20 +1,21 @@
 /// Every blog you follow, alphabetical, with when it last posted in place of
-/// an unread count. A blog whose refresh keeps failing says why here, and
-/// nowhere else.
+/// an unread count, and its level. Pointing at a blog shows the levels to
+/// choose from; clicking its name opens its page. A blog whose refresh keeps
+/// failing says so in one faint line (the whole reason is on its page).
 ///
-/// Milestone 3 adds buckets and subscription levels; for now this is where a
-/// blog is unsubscribed.
+/// The plan also groups blogs by how much you read them; that waits for the
+/// reading signals of milestone 4.
 library;
 
 import 'package:flutter/widgets.dart';
 
 import '../core/dates.dart';
 import '../core/store.dart';
-import '../platform/places.dart';
 import 'app_state.dart';
 import 'column.dart';
+import 'home_page.dart' show EmptyPage;
+import 'level_choice.dart';
 import 'look.dart';
-import 'posts_page.dart' show EmptyPage;
 import 'widgets.dart';
 
 class BlogsPage extends StatelessWidget {
@@ -33,7 +34,12 @@ class BlogsPage extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             for (final blog in blogs)
-              _BlogRow(blog: blog, onUnsubscribe: () => app.library.unsubscribe(blog.id)),
+              _BlogRow(
+                key: ValueKey(blog.id),
+                blog: blog,
+                onOpen: () => app.openBlog(blog.id),
+                onLevel: (level) => app.library.setLevel(blog.id, level),
+              ),
           ],
         ),
       );
@@ -41,11 +47,18 @@ class BlogsPage extends StatelessWidget {
   );
 }
 
+/// "last posted 3 days ago", or that it has not.
+String lastPosted(Blog blog) {
+  final last = blog.lastPost;
+  return last == null ? 'no posts yet' : 'last posted ${ago(last)}';
+}
+
 class _BlogRow extends StatefulWidget {
-  const _BlogRow({required this.blog, required this.onUnsubscribe});
+  const _BlogRow({super.key, required this.blog, required this.onOpen, required this.onLevel});
 
   final Blog blog;
-  final VoidCallback onUnsubscribe;
+  final VoidCallback onOpen;
+  final ValueChanged<Level> onLevel;
 
   @override
   State<_BlogRow> createState() => _BlogRowState();
@@ -53,60 +66,58 @@ class _BlogRow extends StatefulWidget {
 
 class _BlogRowState extends State<_BlogRow> {
   bool _hovered = false;
-
-  /// Unsubscribing has no undo, so the first click only asks.
-  bool _confirming = false;
+  bool _focused = false;
 
   @override
   Widget build(BuildContext context) {
     final look = Look.of(context);
     final blog = widget.blog;
-    final lastPost = blog.lastPost;
-    final site = blog.siteUrl;
+    final level = blog.level == Level.normal ? '' : '  ·  ${levelName(blog.level)}';
+    // The choice of level shows only while you point at the row or are on it
+    // with the keyboard, to keep the list quiet.
+    final choosing = _hovered || _focused;
     return MouseRegion(
       onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() {
-        _hovered = false;
-        _confirming = false;
-      }),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 8),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  TextLink(
-                    blog.title,
-                    style: look.type.title,
-                    onTap: site == null ? null : () => openInBrowser(site),
-                  ),
-                  Text(
-                    lastPost == null ? 'no posts yet' : 'last posted ${ago(lastPost)}',
-                    style: look.type.caption,
-                  ),
-                  if (blog.error != null)
-                    Text(
-                      'Could not check it: ${blog.error}',
-                      style: look.type.caption.copyWith(color: look.colors.faint),
+      onExit: (_) => setState(() => _hovered = false),
+      child: Focus(
+        canRequestFocus: false,
+        skipTraversal: true,
+        onFocusChange: (focused) => setState(() => _focused = focused),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    TextLink(
+                      blog.title,
+                      style: look.type.title.copyWith(color: look.colors.ink),
+                      onTap: widget.onOpen,
                     ),
-                ],
+                    Text('${lastPosted(blog)}$level', style: look.type.caption),
+                    if (blog.error != null)
+                      Text(
+                        'Could not check it: ${blog.error}',
+                        style: look.type.caption.copyWith(color: look.colors.faint),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                  ],
+                ),
               ),
-            ),
-            // Only shown while the pointer is on the row, to keep the list quiet.
-            Opacity(
-              opacity: _hovered ? 1 : 0,
-              child: TextLink(
-                _confirming ? 'Click again to unsubscribe' : 'Unsubscribe',
-                style: look.type.caption.copyWith(color: _confirming ? look.colors.ink : null),
-                onTap: _confirming
-                    ? widget.onUnsubscribe
-                    : () => setState(() => _confirming = true),
+              const SizedBox(width: 16),
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Visibility.maintain(
+                  visible: choosing,
+                  child: LevelChoice(level: blog.level, onChanged: widget.onLevel),
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

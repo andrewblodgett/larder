@@ -27,7 +27,10 @@ void main() {
     'Numerical Afternoons': [
       'The Lanczos algorithm, gently',
       'Floating point is a social contract',
+      'Why your ODE solver lies to you',
+      'Condition numbers for the impatient',
     ],
+    'Weekly Link Roundup': ['Links 51', 'Links 50', 'Links 49'],
   };
   var age = 3;
   blogs.forEach((title, posts) {
@@ -50,6 +53,17 @@ void main() {
       ),
     );
   });
+  // One blog of each level, and a couple of posts already read, so every
+  // look Home and Blogs have shows up.
+  for (final blog in store.blogs()) {
+    if (blog.title == 'The Slow Garden') store.setLevel(blog.id, Level.pinned);
+    if (blog.title == 'Weekly Link Roundup') store.setLevel(blog.id, Level.quiet);
+    if (blog.title == 'Alice Reads Papers') {
+      for (final post in store.postsOf(blog.id).skip(1)) {
+        store.recordOpen(post.id);
+      }
+    }
+  }
   // The reader's test posts (test/fixtures), each marked up the way one
   // publishing tool does it. Their pictures point at made-up addresses, so
   // they show how a picture that cannot load looks.

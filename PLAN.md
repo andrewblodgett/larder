@@ -4,7 +4,7 @@ Larder is a personal feed reader for Linux (Pop!_OS, COSMIC), written in Dart/Fl
 same shape as `minimalist_journal`. Design goals come from Dynomight's "Feed readers
 have colossal screaming design issues" (Dec 2026).
 
-Status: milestones 1 and 2 done (see §9). Leave comments inline (e.g. `> FEEDBACK: ...`) anywhere.
+Status: milestones 1 to 3 done (see §9). Leave comments inline (e.g. `> FEEDBACK: ...`) anywhere.
 
 ---
 
@@ -31,7 +31,8 @@ Minimalist, like the journal. Chrome shows up only when you reach for it:
 - **No buttons where a key will do.** Every action is in the command palette and has
   a shortcut; visible controls are kept to the few you'd use with the mouse anyway.
 - **No badges, dots, counters, banners or toasts.** Refreshing happens silently. An
-  error (a feed that keeps failing) shows up only on that blog's page, as one line.
+  error (a feed that keeps failing) shows up only where you look at your blogs: one
+  faint line on the Blogs page, and the whole reason on that blog's page.
 - **Typography does the work.** Hierarchy comes from size, weight and spacing, not
   boxes, dividers or icons. Frosted glass behind, a single column in front.
 - **Settings are few** and live on one page.
@@ -351,8 +352,13 @@ link resolves, and every footnote reference finds its footnote.
 2. ✅ **Reader.** HTML renderer with pictures, links and footnotes first, then tables,
    math and resume position, plus the fading chrome. *Done when:* the fixture posts
    all pass.
-3. **Home + Blogs + blog page.** Ordered by recency, read posts dimmed, last-posted
-   times, subscription levels.
+3. ✅ **Home + Blogs + blog page.** Ordered by recency, read posts dimmed, last-posted
+   times, subscription levels. As built: a post counts as read once opened (an
+   `open` event; how much of it you read is milestone 4's). Home's order is taken
+   when the app has caught up after opening and again when you come back to Home
+   after an hour; a level change applies at once. The Blogs page's buckets by how
+   much you read wait for milestone 4's signals. A failing blog shows one faint
+   line on Blogs and the whole reason on its page.
 4. **Signals and read time.** Event logging (scroll depth, active dwell,
    impressions), the star rating control, and the read time model (it's small and
    starts helping within days). Then use it for a couple of weeks.

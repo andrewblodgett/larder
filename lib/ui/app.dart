@@ -4,11 +4,11 @@ library;
 
 import 'package:flutter/widgets.dart';
 
-import '../core/store.dart';
 import 'app_state.dart';
+import 'blog_page.dart';
 import 'blogs_page.dart';
+import 'home_page.dart';
 import 'look.dart';
-import 'posts_page.dart';
 import 'reader/reader_page.dart';
 import 'subscribe_sheet.dart';
 import 'top_bar.dart';
@@ -65,17 +65,32 @@ class _Content extends StatelessWidget {
           listenable: app,
           builder: (context, _) => Stack(
             children: [
-              // The page runs under the top bar, so that when the bar fades
-              // while reading, the text has the whole window.
-              Positioned.fill(
-                top: app.reading == null ? topBarHeight : 0,
-                child: switch ((app.reading, app.page)) {
-                  (final Post post, _) => ReaderPage(key: ValueKey(post.id), app: app, post: post),
-                  (null, LarderPage.posts) => PostsPage(app: app),
-                  (null, LarderPage.blogs) => BlogsPage(app: app),
+              // Pages are layers: the tab, a blog's page over it, a post over
+              // that. A covered layer stays built (hidden, and out of reach of
+              // the keyboard), so coming back finds it scrolled where it was.
+              _Layer(
+                key: const ValueKey('tab layer'),
+                covered: app.blogPage != null || app.reading != null,
+                child: switch (app.page) {
+                  LarderPage.home => HomePage(key: const ValueKey('home'), app: app),
+                  LarderPage.blogs => BlogsPage(key: const ValueKey('blogs'), app: app),
                 },
               ),
+              if (app.blogPage case final blogId?)
+                _Layer(
+                  key: const ValueKey('blog layer'),
+                  covered: app.reading != null,
+                  child: BlogPage(key: ValueKey(('blog', blogId)), app: app, blogId: blogId),
+                ),
+              // The reader runs under the top bar, so that when the bar fades
+              // while reading, the text has the whole window.
+              if (app.reading case final post?)
+                Positioned.fill(
+                  key: const ValueKey('reader layer'),
+                  child: ReaderPage(key: ValueKey(('post', post.id)), app: app, post: post),
+                ),
               Positioned(
+                key: const ValueKey('top bar'),
                 top: 0,
                 left: 0,
                 right: 0,
@@ -98,6 +113,27 @@ class _Content extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    ),
+  );
+}
+
+/// A page under the top bar. While another page covers it, it is hidden and
+/// cannot take the keyboard, but stays built, so it keeps its scroll position.
+class _Layer extends StatelessWidget {
+  const _Layer({super.key, required this.covered, required this.child});
+
+  final bool covered;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Positioned.fill(
+    top: topBarHeight,
+    child: Offstage(
+      offstage: covered,
+      child: ExcludeFocus(
+        excluding: covered,
+        child: TickerMode(enabled: !covered, child: child),
       ),
     ),
   );

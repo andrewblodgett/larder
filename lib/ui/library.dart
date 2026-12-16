@@ -8,14 +8,20 @@ import 'package:flutter/foundation.dart';
 
 import '../core/discovery.dart';
 import '../core/fetch.dart';
+import '../core/home.dart';
 import '../core/refresh.dart';
 import '../core/store.dart';
 
 /// How often blogs are checked while the app is open.
 const refreshEvery = Duration(minutes: 30);
 
+/// How old Home's order may get before coming back to Home retakes it.
+const homeOrderLasts = Duration(hours: 1);
+
 class Library extends ChangeNotifier {
-  Library(this.store, {Fetcher? fetcher}) : fetcher = fetcher ?? Fetcher() {
+  Library(this.store, {Fetcher? fetcher})
+    : fetcher = fetcher ?? Fetcher(),
+      _order = HomeOrder.take(store.blogs()) {
     _reload();
   }
 
@@ -24,11 +30,20 @@ class Library extends ChangeNotifier {
   late final _refresher = Refresher(store, fetcher);
   Timer? _timer;
 
+  /// Every blog, alphabetical.
   List<Blog> get blogs => _blogs;
   List<Blog> _blogs = const [];
 
-  List<Post> get posts => _posts;
-  List<Post> _posts = const [];
+  /// The blogs on Home, in Home's order.
+  List<Blog> get home => _order.arrange(_blogs);
+  HomeOrder _order;
+
+  /// Each blog's newest few posts, by blog id.
+  Map<int, List<Post>> get latest => _latest;
+  Map<int, List<Post>> _latest = const {};
+
+  /// Whether the check of every blog that starts with the app has finished.
+  bool _checkedAtStart = false;
 
   bool get refreshing => _refreshing;
   bool _refreshing = false;
@@ -47,8 +62,33 @@ class Library extends ChangeNotifier {
       await _refresher.refreshAll(onProgress: _reload);
     } finally {
       _refreshing = false;
+      // Home's order is taken again once, when the app has caught up on what
+      // was posted while it was closed.
+      if (!_checkedAtStart) {
+        _checkedAtStart = true;
+        _order = HomeOrder.take(store.blogs());
+      }
       _reload();
     }
+  }
+
+  /// Takes Home's order again if it is old. Called when you come back to
+  /// Home, never while you are looking at it.
+  void retakeHomeOrderIfOld() {
+    if (!_order.olderThan(homeOrderLasts)) return;
+    _order = HomeOrder.take(store.blogs());
+    _reload();
+  }
+
+  void setLevel(int blogId, Level level) {
+    store.setLevel(blogId, level);
+    _reload();
+  }
+
+  /// Records that [post] was opened, so it shows as read.
+  void markOpened(Post post) {
+    store.recordOpen(post.id);
+    _reload();
   }
 
   /// Finds the feed behind [address] and follows it. Returns the blog's name.
@@ -67,7 +107,7 @@ class Library extends ChangeNotifier {
 
   void _reload() {
     _blogs = store.blogs();
-    _posts = store.recentPosts();
+    _latest = store.latestPosts();
     notifyListeners();
   }
 

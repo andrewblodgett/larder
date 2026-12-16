@@ -17,9 +17,23 @@ double contentWidth(Look look) =>
 
 /// A scrolling page with its content in the column.
 class ColumnPage extends StatelessWidget {
-  const ColumnPage({super.key, required this.child, this.top = 40, this.bottom = 80});
+  const ColumnPage({super.key, required Widget this.child, this.top = 40, this.bottom = 80})
+    : itemCount = 0,
+      itemBuilder = null;
 
-  final Widget child;
+  /// A page of [itemCount] items, built only as they scroll into view, for
+  /// lists that can grow long (every post a blog ever published).
+  const ColumnPage.list({
+    super.key,
+    required this.itemCount,
+    required IndexedWidgetBuilder this.itemBuilder,
+    this.top = 40,
+    this.bottom = 80,
+  }) : child = null;
+
+  final Widget? child;
+  final int itemCount;
+  final IndexedWidgetBuilder? itemBuilder;
   final double top;
   final double bottom;
 
@@ -30,10 +44,15 @@ class ColumnPage extends StatelessWidget {
       builder: (context, constraints) {
         final columnWidth = math.min(width, constraints.maxWidth);
         final left = (constraints.maxWidth - columnWidth) / 2;
-        return SingleChildScrollView(
-          padding: EdgeInsets.fromLTRB(left + contentMargin, top, left + contentMargin, bottom),
-          child: child,
+        final padding = EdgeInsets.fromLTRB(
+          left + contentMargin,
+          top,
+          left + contentMargin,
+          bottom,
         );
+        final builder = itemBuilder;
+        if (builder == null) return SingleChildScrollView(padding: padding, child: child);
+        return ListView.builder(padding: padding, itemCount: itemCount, itemBuilder: builder);
       },
     );
   }

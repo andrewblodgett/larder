@@ -1,5 +1,5 @@
 /// Everything Larder keeps, in one SQLite file: the blogs you follow, their
-/// posts, and (from milestone 4) what you do with them.
+/// posts, and what you do with them.
 ///
 /// The schema is the one in PLAN.md §3. Reading signals are kept as raw events
 /// and every score is derived from them, so the scoring math can change later
@@ -15,7 +15,18 @@ import 'text.dart';
 /// Bumped whenever the schema changes; [Store] upgrades older files step by step.
 const schemaVersion = 1;
 
-enum Level { pinned, normal, quiet }
+/// How a blog is treated on Home, on top of the order (PLAN.md §4).
+enum Level {
+  /// Always at the top of Home.
+  pinned,
+
+  /// Where the order puts it.
+  normal,
+
+  /// Not on Home (until the ranker can let through a post it is sure of);
+  /// still on Blogs and its own page.
+  quiet,
+}
 
 class Blog {
   const Blog({
@@ -53,6 +64,7 @@ class Post {
     required this.url,
     required this.published,
     required this.wordCount,
+    this.read = false,
   });
 
   final int id;
@@ -62,6 +74,9 @@ class Post {
   final Uri? url;
   final DateTime published;
   final int wordCount;
+
+  /// Whether you have opened it. Read posts are dimmed and stay where they are.
+  final bool read;
 }
 
 /// What a refresh needs to know about a feed to ask politely.
@@ -190,11 +205,19 @@ class Store {
 
   void removeBlog(int blogId) => _db.execute('DELETE FROM feeds WHERE id = ?', [blogId]);
 
-  List<Blog> blogs() => [
+  void setLevel(int blogId, Level level) =>
+      _db.execute('UPDATE feeds SET level = ? WHERE id = ?', [level.name, blogId]);
+
+  /// Every blog, alphabetical.
+  List<Blog> blogs() => _blogs('ORDER BY title COLLATE NOCASE', const []);
+
+  Blog? blog(int blogId) => _blogs('WHERE id = ?', [blogId]).firstOrNull;
+
+  List<Blog> _blogs(String where, List<Object?> parameters) => [
     for (final row in _db.select('''
       SELECT feeds.*, (SELECT MAX(published) FROM posts WHERE feed_id = feeds.id) AS last_post
-      FROM feeds ORDER BY title COLLATE NOCASE
-    '''))
+      FROM feeds $where
+    ''', parameters))
       Blog(
         id: row['id'] as int,
         feedUrl: Uri.parse(row['url'] as String),
@@ -294,11 +317,29 @@ class Store {
   int _count(int blogId) =>
       _db.select('SELECT COUNT(*) AS n FROM posts WHERE feed_id = ?', [blogId]).first['n'] as int;
 
-  /// The newest posts across every blog. Milestone 3 replaces this flat list
-  /// (the 2nd law forbids it as a home screen); it is the "plain list" that
-  /// shows milestone 1 works.
-  List<Post> recentPosts({int limit = 200}) =>
-      _posts('ORDER BY posts.published DESC LIMIT ?', [limit]);
+  /// Every post of one blog, newest first.
+  List<Post> postsOf(int blogId) =>
+      _posts('WHERE posts.feed_id = ? ORDER BY posts.published DESC, posts.id DESC', [blogId]);
+
+  /// Each blog's newest [perBlog] posts, newest first, by blog id. Blogs with
+  /// no posts are left out.
+  Map<int, List<Post>> latestPosts({int perBlog = 3}) {
+    final latest = <int, List<Post>>{};
+    final posts = _posts(
+      '''WHERE posts.id IN (
+        SELECT id FROM (
+          SELECT id, ROW_NUMBER() OVER (
+            PARTITION BY feed_id ORDER BY published DESC, id DESC
+          ) AS place FROM posts
+        ) WHERE place <= ?
+      ) ORDER BY posts.published DESC, posts.id DESC''',
+      [perBlog],
+    );
+    for (final post in posts) {
+      latest.putIfAbsent(post.blogId, () => []).add(post);
+    }
+    return latest;
+  }
 
   Post? post(int postId) => _posts('WHERE posts.id = ?', [postId]).firstOrNull;
 
@@ -313,7 +354,10 @@ class Store {
   List<Post> _posts(String where, List<Object?> parameters) => [
     for (final row in _db.select('''
       SELECT posts.id, posts.feed_id, feeds.title AS blog, posts.title, posts.url,
-             posts.published, posts.word_count
+             posts.published, posts.word_count,
+             EXISTS (
+               SELECT 1 FROM events WHERE events.post_id = posts.id AND events.kind = 'open'
+             ) AS read
       FROM posts JOIN feeds ON feeds.id = posts.feed_id $where
     ''', parameters))
       Post(
@@ -324,8 +368,17 @@ class Store {
         url: _uri(row['url']),
         published: _time(row['published'])!,
         wordCount: row['word_count'] as int,
+        read: row['read'] == 1,
       ),
   ];
+
+  // --- what you do ---
+
+  /// Records that you opened [postId] in the reader.
+  void recordOpen(int postId, {DateTime? at}) => _db.execute(
+    "INSERT INTO events (post_id, kind, at) VALUES (?, 'open', ?)",
+    [postId, (at ?? DateTime.now()).millisecondsSinceEpoch],
+  );
 
   /// Where you stopped reading [postId]: the top-level block at the top of
   /// the window, and how far down that block (0 to 1).
