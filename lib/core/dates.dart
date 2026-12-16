@@ -66,17 +66,18 @@ Duration? _zoneOffset(String zone) {
   return Duration(minutes: numeric[1] == '-' ? -minutes : minutes);
 }
 
-/// How long ago [time] was, the way the interface says it: "just now", "5 min",
-/// "3 h", "yesterday", "4 days", "3 weeks", "Mar 2025".
+/// How long ago [time] was, the way the interface says it: "just now", "5 min
+/// ago", "3 h ago", "yesterday", "4 days ago", "3 weeks ago", "Mar 2025". The
+/// "ago" keeps it from reading as a length of time, such as a read time.
 String ago(DateTime time, {DateTime? now}) {
   final current = now ?? DateTime.now();
   final gap = current.difference(time);
   if (gap.inMinutes < 1) return 'just now';
-  if (gap.inHours < 1) return '${gap.inMinutes} min';
-  if (gap.inDays < 1) return '${gap.inHours} h';
+  if (gap.inHours < 1) return '${gap.inMinutes} min ago';
+  if (gap.inDays < 1) return '${gap.inHours} h ago';
   if (gap.inDays < 2) return 'yesterday';
-  if (gap.inDays < 14) return '${gap.inDays} days';
-  if (gap.inDays < 60) return '${gap.inDays ~/ 7} weeks';
+  if (gap.inDays < 14) return '${gap.inDays} days ago';
+  if (gap.inDays < 60) return '${gap.inDays ~/ 7} weeks ago';
   final local = time.toLocal();
   final month = _months.keys.elementAt(local.month - 1);
   return '${month[0].toUpperCase()}${month.substring(1)} ${local.year}';

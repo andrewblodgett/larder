@@ -1,5 +1,6 @@
 /// The desktop app's root: the window's frame, the one top bar, the page under
-/// it, and the subscribe field over both.
+/// it, and whatever drops down under the top bar (search, the command
+/// palette, the subscribe field's note) over all of them.
 library;
 
 import 'package:flutter/widgets.dart';
@@ -7,11 +8,15 @@ import 'package:flutter/widgets.dart';
 import 'app_state.dart';
 import 'blog_page.dart';
 import 'blogs_page.dart';
+import 'continue_page.dart';
 import 'home_page.dart';
 import 'look.dart';
+import 'palette_sheet.dart';
 import 'picks_page.dart';
 import 'reader/reader_page.dart';
-import 'subscribe_sheet.dart';
+import 'search_sheet.dart';
+import 'settings_page.dart';
+import 'subscribe_field.dart';
 import 'top_bar.dart';
 import 'widgets.dart';
 import 'window_frame.dart';
@@ -27,7 +32,8 @@ class LarderApp extends StatelessWidget {
     color: const Color(0xFF000000),
     debugShowCheckedModeBanner: false,
     builder: (context, _) => ListenableBuilder(
-      listenable: app.window,
+      // The window for frosted glass, the app for settings.
+      listenable: Listenable.merge([app.window, app]),
       builder: (context, _) {
         final look = Look(app.appearance, frosted: app.window.frosted);
         return LookScope(
@@ -62,6 +68,8 @@ class _Content extends StatelessWidget {
       child: Listener(
         behavior: HitTestBehavior.translucent,
         onPointerHover: (_) => app.showChrome(),
+        // A click anywhere puts away the note under the subscribe field.
+        onPointerDown: (_) => app.dismissSubscribeNote(),
         child: ListenableBuilder(
           listenable: app,
           builder: (context, _) => Stack(
@@ -76,6 +84,8 @@ class _Content extends StatelessWidget {
                   LarderPage.home => HomePage(key: const ValueKey('home'), app: app),
                   LarderPage.picks => PicksPage(key: const ValueKey('picks'), app: app),
                   LarderPage.blogs => BlogsPage(key: const ValueKey('blogs'), app: app),
+                  LarderPage.continuing => ContinuePage(key: const ValueKey('continue'), app: app),
+                  LarderPage.settings => SettingsPage(key: const ValueKey('settings'), app: app),
                 },
               ),
               if (app.blogPage case final blogId?)
@@ -105,13 +115,29 @@ class _Content extends StatelessWidget {
                   ),
                 ),
               ),
-              if (app.subscribing)
+              Positioned(
+                top: topBarHeight + 8,
+                right: 16,
+                child: SubscribeNoteView(app: app),
+              ),
+              if (app.sheet case final sheet?) ...[
+                // A click outside the sheet closes it.
+                Positioned.fill(
+                  top: topBarHeight,
+                  child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: app.closeSheet),
+                ),
                 Positioned(
                   top: topBarHeight + 12,
                   left: 0,
                   right: 0,
-                  child: Center(child: SubscribeSheet(app: app)),
+                  child: Center(
+                    child: switch (sheet) {
+                      Sheet.search => SearchSheet(app: app),
+                      Sheet.commands => PaletteSheet(app: app),
+                    },
+                  ),
                 ),
+              ],
             ],
           ),
         ),

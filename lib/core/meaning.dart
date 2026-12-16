@@ -29,7 +29,7 @@ const passagesPerPost = 4;
 /// The model and its tokenizer, from the folder tool/build_search_model.dart
 /// writes.
 class Embedder {
-  Embedder(this.tokenizer, this.encoder, {required this.name});
+  Embedder(this.tokenizer, this.encoder, {required this.name, this.queryPrefix = ''});
 
   factory Embedder.load(String folder) {
     final file = Safetensors.read(File('$folder/model.safetensors').readAsBytesSync());
@@ -37,6 +37,7 @@ class Embedder {
       WordPiece.fromVocabFile(File('$folder/vocab.txt').readAsStringSync()),
       BertEncoder.fromSafetensors(file),
       name: nameOf(file),
+      queryPrefix: file.metadata['query_prefix'] ?? '',
     );
   }
 
@@ -52,12 +53,19 @@ class Embedder {
   final BertEncoder encoder;
   final String name;
 
+  /// What the model wants before a search's text, if anything, to tell a
+  /// short question from a passage.
+  final String queryPrefix;
+
   /// The title's vector, and the body's (null when the post has no text).
   PostVectors embedPost(String title, String html) {
     final passages = splitIntoPassages(tokenizer, plainText(html));
     final body = [for (final ids in passages.take(passagesPerPost)) encoder.embed(ids)];
     return PostVectors(title: _embedLine(title), body: body.isEmpty ? null : meanDirection(body));
   }
+
+  /// The vector of a search, to compare with posts' vectors.
+  Float32List embedQuery(String query) => _embedLine('$queryPrefix$query');
 
   Float32List _embedLine(String text) {
     final ids = tokenizer.tokenize(text);

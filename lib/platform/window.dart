@@ -69,6 +69,10 @@ class AppWindow extends ChangeNotifier {
   Future<void> startMove() => _call('startMove');
   Future<void> startResize(ResizeEdge edge) => _call('startResize', edge.name);
   Future<void> minimize() => _call('minimize');
+
+  /// Brings the window forward, as far as the desktop allows: some Wayland
+  /// compositors only mark it as wanting attention.
+  Future<void> present() => _call('present');
   Future<void> toggleMaximize() => _call('toggleMaximize');
   Future<void> toggleFullscreen() => _call('toggleFullscreen');
   Future<void> close() => _call('close');

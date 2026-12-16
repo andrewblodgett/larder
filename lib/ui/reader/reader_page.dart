@@ -110,29 +110,59 @@ class _ReaderPageState extends State<ReaderPage> {
   }
 
   Future<void> _load() async {
+    if (!await _show()) return;
+    _held = _store.position(widget.post.id);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _returnToHeld());
+    await _fetchRest();
+  }
+
+  /// Reads the post's text as stored now and shows it. False if it could
+  /// not be read (the error is shown instead) or the reader has closed.
+  Future<bool> _show() async {
     final html = _store.postHtml(widget.post.id) ?? '';
-    final url = _postUrl;
     try {
-      final document = await _readInBackground(html, url);
-      if (!mounted) return;
+      final document = await _readInBackground(html, _postUrl);
+      if (!mounted) return false;
       setState(() {
         _document = document;
         _blockKeys = [for (var i = 0; i < document.blocks.length; i++) GlobalKey()];
+        _paywalled = _store.articleState(widget.post.id) == ArticleState.paywalled;
       });
-      _held = _store.position(widget.post.id);
-      WidgetsBinding.instance.addPostFrameCallback((_) => _returnToHeld());
+      return true;
     } on Object catch (error) {
       if (mounted) setState(() => _error = '$error');
+      return false;
     }
   }
+
+  /// If the feed sent only the beginning and the page has not been looked
+  /// at yet (or could not be fetched), fetches the rest now and shows it.
+  Future<void> _fetchRest() async {
+    // Said only if it takes a moment, so a quick answer does not flicker.
+    final slow = Timer(const Duration(milliseconds: 500), () {
+      if (mounted) setState(() => _fetching = true);
+    });
+    final changed = await widget.app.library.fetchArticleNow(widget.post);
+    slow.cancel();
+    if (!mounted) return;
+    setState(() => _fetching = false);
+    if (changed) await _show();
+  }
+
+  /// Whether the rest of the post is behind a paywall on its site.
+  bool _paywalled = false;
+
+  /// Whether the rest of the post is being fetched from its page.
+  bool _fetching = false;
 
   @override
   void dispose() {
     _saveTimer?.cancel();
     _writePosition();
     _session.end();
-    // After the session's last save, so the fit sees this reading.
+    // After the session's last save, so the fit and Continue see this reading.
     unawaited(widget.app.library.refitReadTime());
+    widget.app.library.leftPost();
     _noteTimer?.cancel();
     _scroll.dispose();
     _focus.dispose();
@@ -330,11 +360,6 @@ class _ReaderPageState extends State<ReaderPage> {
       }
       return KeyEventResult.handled;
     }
-    if (key == LogicalKeyboardKey.enter && keyboard.isControlPressed) {
-      final url = widget.post.url;
-      if (url != null) openInBrowser(url);
-      return KeyEventResult.handled;
-    }
     // The page is hidden behind a full-window picture: nothing to scroll.
     if (_fullPicture != null || !_scroll.hasClients) return KeyEventResult.ignored;
     final page = _scroll.position.viewportDimension * 0.88;
@@ -481,6 +506,14 @@ class _ReaderPageState extends State<ReaderPage> {
                       key: _blockKeys[i],
                       child: BlockView(document.blocks[i], last: i == document.blocks.length - 1),
                     ),
+                  if (_fetching)
+                    _endNote(look, 'Fetching the rest of this post from its site…')
+                  else if (_paywalled)
+                    _endNote(
+                      look,
+                      'The rest is behind a paywall on ${post.url?.host ?? 'its site'}.',
+                      link: post.url,
+                    ),
                   const SizedBox(height: 64),
                   // Optional, and where you meet it only once you have read
                   // to the end.
@@ -496,8 +529,25 @@ class _ReaderPageState extends State<ReaderPage> {
     );
   }
 
+  /// A quiet line after the text, about the text.
+  Widget _endNote(Look look, String text, {Uri? link}) {
+    final style = look.type.caption.copyWith(color: look.colors.detail);
+    return Padding(
+      padding: const EdgeInsets.only(top: 28),
+      child: Wrap(
+        spacing: 12,
+        children: [
+          Text(text, style: style),
+          if (link != null)
+            TextLink('Open in browser', style: style, onTap: () => openInBrowser(link)),
+        ],
+      ),
+    );
+  }
+
   Widget _byline(Look look, Post post) {
     final url = post.url;
+    final saved = widget.app.readingSaved;
     return Wrap(
       spacing: 14,
       crossAxisAlignment: WrapCrossAlignment.center,
@@ -505,7 +555,7 @@ class _ReaderPageState extends State<ReaderPage> {
         Text(post.blogTitle, style: look.type.label.copyWith(color: look.colors.detail)),
         Text(ago(post.published), style: look.type.caption.copyWith(color: look.colors.faint)),
         Text(
-          '${widget.app.library.readTime.minutes(post)} min',
+          '${widget.app.library.readTime.minutes(post)} min read',
           style: look.type.caption.copyWith(color: look.colors.faint),
         ),
         if (url != null)
@@ -514,6 +564,11 @@ class _ReaderPageState extends State<ReaderPage> {
             style: look.type.caption.copyWith(color: look.colors.faint),
             onTap: () => openInBrowser(url),
           ),
+        TextLink(
+          saved ? 'Saved' : 'Save',
+          style: look.type.caption.copyWith(color: saved ? look.colors.detail : look.colors.faint),
+          onTap: widget.app.toggleSaved,
+        ),
       ],
     );
   }

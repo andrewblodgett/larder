@@ -166,6 +166,8 @@ static FlMethodResponse* handle(WindowChannel* self, const gchar* method, FlValu
     release_pointer(self);
   } else if (strcmp(method, "minimize") == 0) {
     gtk_window_iconify(self->window);
+  } else if (strcmp(method, "present") == 0) {
+    gtk_window_present(self->window);
   } else if (strcmp(method, "toggleMaximize") == 0) {
     if (self->state & GDK_WINDOW_STATE_MAXIMIZED) {
       gtk_window_unmaximize(self->window);

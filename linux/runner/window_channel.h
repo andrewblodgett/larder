@@ -6,6 +6,7 @@
 //   startMove                      begin moving with the pointer that is down
 //   startResize(edge)              begin resizing; edge is "top", "bottomLeft"…
 //   minimize, toggleMaximize, toggleFullscreen
+//   present                        bring the window forward (a link arrived)
 //   setFrost(bool) -> bool         blur the background; answers whether it is on
 //   state -> map                   the current state (also sent on every change)
 //   close                          really close (the app has saved)

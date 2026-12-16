@@ -428,8 +428,41 @@ link resolves, and every footnote reference finds its footnote.
    - A fit at years-of-use scale (10,000 posts, 3,000 judged, 100 blogs) takes
      6 s on one background core (`tool/benchmark_ranker.dart`); a prediction
      takes 0.5 ms.
-6. **Polish.** Scheme handler + bookmarklet, meaning search, Continue tab,
-   `install.sh`, CI release.
+6. ✅ **Polish.** Scheme handler + bookmarklet, meaning search, Continue tab,
+   `install.sh`, CI release. As built:
+   - Continue: posts opened, left between 10% and the read-through depth, with
+     at least 30 s or 10% read, in the last 60 days, with minutes left; and
+     posts saved for later (Ctrl+S, or Save in the byline), kept until unsaved.
+   - Saving and the command palette share one list of commands
+     (`lib/ui/commands.dart`) with the key handler, so keys and palette cannot
+     disagree. Ctrl+1 to 4 are the tabs; Ctrl+, is Settings.
+   - Search (Ctrl+P): blog names by the starts of their words, then posts by
+     SQLite FTS5 (porter stemming, the title weighted 4× in BM25, the last word
+     a prefix, every typed word quoted so nothing is read as query syntax),
+     then, once typing pauses, the 8 posts nearest in meaning by the embedding
+     model, which jumps the queue ahead of posts waiting to be embedded. No
+     similarity cutoff: what counts as close varies too much by model.
+   - `larder://subscribe?url=…` links: one Larder runs at a time (a Unix
+     socket in $XDG_RUNTIME_DIR); a second launch hands its arguments over and
+     exits. The bookmarklet is in Settings. `install.sh` registers the scheme.
+   - The subscribe field is always in the top bar; Enter or Subscribe looks
+     the address up, and the outcome shows as a note that a click puts away.
+   - Whole articles (added from use): a post whose feed text looks cut off
+     (under 150 words, ending in "…", or a "Continue reading" link) has its
+     page fetched, in the background for the last 30 days and at once when
+     opened, and the article found by platform selectors or, failing those, a
+     Readability-style paragraph score. It replaces the feed text only if it is
+     longer and starts the same way, and only from the blog's own site (a link
+     post points elsewhere). Paywalls are detected (schema.org
+     isAccessibleForFree, paywall-named elements); a paywalled post keeps its
+     free part, is tagged in lists, and ends with a note and a browser link. A
+     refresh never puts the excerpt back.
+   - Settings (saved as settings.json): theme, frosted glass and its strength,
+     text size, line spacing, column width, fonts (Literata, Newsreader or the
+     system's), how often blogs are checked, the library's place, a dated
+     backup (VACUUM INTO), and the bookmarklet.
+   - Post rows keep their two times apart: the age under the title ("4 days
+     ago"), the read time at the right ("7 min read").
 
 The ranker is fifth on purpose. It needs real reading data, and steps 1 to 4 give
 you a reader worth using while that data accumulates.

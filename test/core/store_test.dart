@@ -296,6 +296,135 @@ void main() {
     expect(hb.activeTime, Duration.zero);
   });
 
+  group('search', () {
+    List<String> titles(String typed) => [for (final r in store.searchText(typed)) r.post.title];
+
+    test('finds posts by stems and unfinished words, titles first', () {
+      store.addBlog(
+        feedUrl,
+        feed([
+          post('a', title: 'Gardening', html: '<p>On reading feeds slowly.</p>'),
+          post('b', title: 'Feeds', html: '<p>Nothing else here.</p>'),
+          post('c', title: 'Cooking', html: '<p>Bread, mostly.</p>'),
+        ]),
+        now: now,
+      );
+      expect(titles('read'), ['Gardening'], reason: 'porter stemming: read finds reading');
+      expect(titles('fee'), ['Feeds', 'Gardening'], reason: 'a title match ranks first');
+      expect(titles('feeds slow'), ['Gardening'], reason: 'every word must appear');
+      expect(titles('bread'), ['Cooking']);
+      expect(titles('   '), isEmpty);
+    });
+
+    test('what you type is never read as query syntax', () {
+      store.addBlog(feedUrl, feed([post('a', html: '<p>NEAR the end: "quotes" AND more</p>')]));
+      for (final typed in ['"', 'NEAR(', 'title:', 'AND', 'quotes"', '*', '-x']) {
+        expect(() => store.searchText(typed), returnsNormally, reason: typed);
+      }
+      expect(store.searchText('end: "quotes'), hasLength(1));
+    });
+
+    test('the snippet marks the matching words', () {
+      store.addBlog(feedUrl, feed([post('a', html: '<p>The   quick\n brown fox.</p>')]));
+      final found = store.searchText('brown').single;
+      expect(found.snippet, 'The quick brown fox.');
+      expect([for (final (s, e) in found.spans) found.snippet.substring(s, e)], ['brown']);
+    });
+
+    test('the index follows changed and removed posts', () {
+      final id = store.addBlog(feedUrl, feed([post('a', html: '<p>Old words.</p>')]), now: now);
+      store.savePosts(id, [post('a', html: '<p>New words.</p>')], now: now);
+      expect(store.searchText('old'), isEmpty);
+      expect(store.searchText('new'), hasLength(1));
+      store.removeBlog(id);
+      expect(store.searchText('new'), isEmpty);
+    });
+  });
+
+  group('whole articles', () {
+    test('a fetched article replaces the excerpt, and refreshing keeps it', () {
+      final excerpt = '<p>The start…</p>';
+      final id = store.addBlog(
+        feedUrl,
+        feed([post('a', html: excerpt, published: now)]),
+        now: now,
+      );
+      final postId = allPosts().single.id;
+      store.saveEmbedding(postId, 'm1', title: Float32List(4), body: Float32List(4));
+      expect(store.unlookedPosts(since: now.subtract(const Duration(days: 1))), hasLength(1));
+
+      store.saveArticle(
+        postId,
+        ArticleState.whole,
+        html: '<p>The start, and the whole middle.</p>',
+      );
+      expect(store.postHtml(postId), contains('whole middle'));
+      expect(store.searchText('middle'), hasLength(1));
+      expect(store.unembeddedPosts('m1'), hasLength(1), reason: 'the new text is embedded again');
+      expect(store.unlookedPosts(since: now.subtract(const Duration(days: 1))), isEmpty);
+
+      store.savePosts(id, [post('a', html: excerpt, published: now)], now: now);
+      expect(store.postHtml(postId), contains('whole middle'));
+      expect(store.articleState(postId), ArticleState.whole);
+    });
+
+    test('a paywalled post is marked as one', () {
+      store.addBlog(feedUrl, feed([post('a')]), now: now);
+      store.saveArticle(allPosts().single.id, ArticleState.paywalled);
+      expect(allPosts().single.paywalled, isTrue);
+    });
+
+    test('a post whose feed text changes is looked at again', () {
+      final id = store.addBlog(feedUrl, feed([post('a', html: '<p>One</p>')]), now: now);
+      final postId = allPosts().single.id;
+      store.saveArticle(postId, ArticleState.feed);
+      store.savePosts(id, [post('a', html: '<p>One</p>')], now: now);
+      expect(store.articleState(postId), ArticleState.feed, reason: 'same text');
+      store.savePosts(id, [post('a', html: '<p>One, and two</p>')], now: now);
+      expect(store.articleState(postId), isNull);
+    });
+  });
+
+  group('Continue', () {
+    test('saving and unsaving, the most recently saved first', () {
+      store.addBlog(feedUrl, feed([post('a'), post('b')]), now: now);
+      final [a, b] = allPosts();
+      store
+        ..setSaved(a.id, true, at: now)
+        ..setSaved(b.id, true, at: now.add(const Duration(minutes: 1)))
+        ..setSaved(a.id, true, at: now.add(const Duration(minutes: 2))); // already saved
+      expect(store.isSaved(a.id), isTrue);
+      expect([for (final p in store.savedPosts()) p.id], [b.id, a.id]);
+      store.setSaved(b.id, false);
+      expect([for (final p in store.savedPosts()) p.id], [a.id]);
+    });
+
+    test('started: read partway, recently, not saved; newest first', () {
+      store.addBlog(feedUrl, feed([for (final g in 'abcdef'.split('')) post(g)]), now: now);
+      final [a, b, c, d, e, f] = allPosts();
+      void read(Post p, {double? depth, int seconds = 0, DateTime? at}) {
+        final when = at ?? now;
+        store.recordOpen(p.id, at: when);
+        if (depth != null) store.recordDepth(p.id, depth, at: when);
+        if (seconds > 0) store.recordDwell(p.id, Duration(seconds: seconds), at: when);
+      }
+
+      read(a, depth: 0.5, at: now.add(const Duration(hours: 1)));
+      read(b, depth: 0.95); // finished
+      read(c, depth: 0.02); // opened and left at once
+      read(d, depth: 0.02, seconds: 120); // a long read of the opening
+      read(e, depth: 0.4, at: now.subtract(const Duration(days: 90))); // long ago
+      read(f, depth: 0.5);
+      store.setSaved(f.id, true); // listed with the saved ones instead
+      final started = store.startedPosts(
+        since: now.subtract(const Duration(days: 60)),
+        through: 0.9,
+      );
+      expect([for (final s in started) s.post.id], [a.id, d.id]);
+      expect(started.first.depth, 0.5);
+    });
+  });
+
   test('a version 1 file is upgraded, its posts left to be counted', () {
     final folder = Directory.systemTemp.createTempSync('larder_store');
     final path = '${folder.path}/larder.db';
@@ -303,15 +432,23 @@ void main() {
     final v2 = Store.open(path)..addBlog(feedUrl, feed([post('a')]), now: now);
     v2.close();
     final raw = sqlite3.open(path)
+      ..execute('DROP TABLE post_text')
+      ..execute('DROP TRIGGER post_text_insert')
+      ..execute('DROP TRIGGER post_text_update')
+      ..execute('DROP TRIGGER post_text_delete')
+      ..execute('DROP TABLE saved')
       ..execute('DROP INDEX events_by_kind')
       ..execute('ALTER TABLE posts DROP COLUMN counted')
       ..execute('ALTER TABLE posts DROP COLUMN embedded_with')
+      ..execute('ALTER TABLE posts DROP COLUMN article')
       ..userVersion = 1;
     raw.close();
 
     final upgraded = Store.open(path);
     expect(upgraded.uncountedPosts(), hasLength(1));
     expect(upgraded.unembeddedPosts('m1'), hasLength(1));
+    expect(upgraded.savedPosts(), isEmpty);
+    expect(upgraded.searchText('post'), hasLength(1), reason: 'the index is filled from the posts');
     upgraded.close();
     final check = sqlite3.open(path);
     expect(check.userVersion, schemaVersion);

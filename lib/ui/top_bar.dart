@@ -1,6 +1,6 @@
 /// The one bar at the top of the window, the same on every page:
 ///
-///     [ Posts  Blogs ]                     [ checking…  Subscribe  –  □  × ]
+///     [ Home  Picks  Blogs  Continue ]     [ checking…  paste a blog…  Subscribe  –  □  × ]
 ///
 /// It is also the window's title bar: drag its empty parts to move the window,
 /// double-click them to maximize. Nothing page-specific ever goes here.
@@ -11,6 +11,7 @@ import 'package:flutter/widgets.dart';
 import '../platform/window.dart';
 import 'app_state.dart';
 import 'look.dart';
+import 'subscribe_field.dart';
 import 'widgets.dart';
 
 const topBarHeight = 42.0;
@@ -42,7 +43,8 @@ class TopBar extends StatelessWidget {
               children: [
                 const SizedBox(width: 12),
                 for (final page in LarderPage.values)
-                  if (page != LarderPage.picks || app.library.ranking != null)
+                  if (page != LarderPage.settings &&
+                      (page != LarderPage.picks || app.library.ranking != null))
                     BarTab(
                       label: page.title,
                       selected: app.page == page,
@@ -55,7 +57,15 @@ class TopBar extends StatelessWidget {
                     style: look.type.caption.copyWith(color: look.colors.faint),
                   ),
                 const SizedBox(width: 16),
-                TextLink('Subscribe', style: look.type.caption, onTap: app.openSubscribe),
+                SubscribeField(app: app),
+                const SizedBox(width: 18),
+                TextLink(
+                  'Settings',
+                  style: look.type.caption.copyWith(
+                    color: app.page == LarderPage.settings ? look.colors.ink : null,
+                  ),
+                  onTap: () => app.show(LarderPage.settings),
+                ),
                 const SizedBox(width: 8),
                 _WindowButtons(window: window, onClose: app.quit),
               ],

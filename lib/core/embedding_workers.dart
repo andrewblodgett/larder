@@ -1,5 +1,6 @@
 /// Isolates that embed posts in the background (PLAN.md §5), each holding its
-/// own copy of the model so that it is loaded once, not once per post.
+/// own copy of the model so that it is loaded once, not once per post. They
+/// also embed what you search for, ahead of any posts waiting.
 ///
 /// Two by default: embedding is the heaviest work Larder does, and two leaves
 /// the rest of the machine's cores for the interface and everything else.
@@ -39,10 +40,17 @@ class EmbeddingWorkers {
   bool _closed = false;
 
   /// The vectors of a post, worked out by the next free worker.
-  Future<PostVectors> embed(String title, String html) {
+  Future<PostVectors> embed(String title, String html) async =>
+      await _ask(_Job((title, html)), first: false) as PostVectors;
+
+  /// The vector of a search, from the next free worker: it goes ahead of
+  /// posts waiting, since someone is waiting on it.
+  Future<Float32List> embedQuery(String query) async =>
+      await _ask(_Job(query), first: true) as Float32List;
+
+  Future<Object> _ask(_Job job, {required bool first}) {
     if (_closed) return Future.error(const WorkersStopped('the workers are closed'));
-    final job = _Job(title, html);
-    _waiting.add(job);
+    first ? _waiting.addFirst(job) : _waiting.add(job);
     _dispatch();
     return job.done.future;
   }
@@ -96,11 +104,13 @@ class WorkersStopped implements Exception {
 }
 
 class _Job {
-  _Job(this.title, this.html);
+  _Job(this.request);
 
-  final String title;
-  final String html;
-  final done = Completer<PostVectors>();
+  /// A post's (title, html), or the text of a search.
+  final Object request;
+
+  /// [PostVectors] for a post, a [Float32List] for a search.
+  final done = Completer<Object>();
 }
 
 /// One isolate and the ports to talk to it. It does one job at a time.
@@ -142,7 +152,7 @@ class _Worker {
 
   Future<void> run(_Job job) {
     _current = job;
-    _requests.send((job.title, job.html));
+    _requests.send(job.request);
     return job.done.future.then((_) {}, onError: (_) {});
   }
 
@@ -152,6 +162,8 @@ class _Worker {
     switch (message) {
       case (final Float32List title, final Float32List? body):
         job?.done.complete(PostVectors(title: title, body: body));
+      case final Float32List query:
+        job?.done.complete(query);
       case final String error:
         job?.done.completeError(EmbeddingFailed(error));
       default:
@@ -175,7 +187,8 @@ class _Worker {
 }
 
 /// The worker's side: load the model, say which it is, then embed each post
-/// sent until killed. A post that fails is answered with the error's text.
+/// or search sent until killed. One that fails is answered with the error's
+/// text.
 void _serve((String, SendPort) start) {
   final (folder, replies) = start;
   final Embedder embedder;
@@ -188,10 +201,14 @@ void _serve((String, SendPort) start) {
   final requests = ReceivePort();
   replies.send((requests.sendPort, embedder.name));
   requests.listen((message) {
-    final (title, html) = message as (String, String);
     try {
-      final vectors = embedder.embedPost(title, html);
-      replies.send((vectors.title, vectors.body));
+      switch (message) {
+        case (final String title, final String html):
+          final vectors = embedder.embedPost(title, html);
+          replies.send((vectors.title, vectors.body));
+        case final String query:
+          replies.send(embedder.embedQuery(query));
+      }
     } catch (error) {
       replies.send('$error');
     }

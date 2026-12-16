@@ -134,10 +134,10 @@ void main() {
 
     test('ago', () {
       final now = DateTime.utc(2026, 12, 16, 12);
-      expect(ago(now.subtract(const Duration(minutes: 5)), now: now), '5 min');
+      expect(ago(now.subtract(const Duration(minutes: 5)), now: now), '5 min ago');
       expect(ago(now.subtract(const Duration(hours: 30)), now: now), 'yesterday');
-      expect(ago(now.subtract(const Duration(days: 4)), now: now), '4 days');
-      expect(ago(now.subtract(const Duration(days: 21)), now: now), '3 weeks');
+      expect(ago(now.subtract(const Duration(days: 4)), now: now), '4 days ago');
+      expect(ago(now.subtract(const Duration(days: 21)), now: now), '3 weeks ago');
     });
   });
 

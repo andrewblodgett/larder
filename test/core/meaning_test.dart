@@ -92,6 +92,23 @@ void main() {
       }
     });
 
+    test('embed a search ahead of the posts waiting', () async {
+      final workers = await EmbeddingWorkers.start(folder, count: 1);
+      addTearDown(workers.close);
+      final order = <String>[];
+      final posts = [
+        for (var i = 0; i < 3; i++)
+          workers.embed('$i', _paragraph(100, 'cat')).then((_) => order.add('post $i')),
+      ];
+      final query = workers.embedQuery('cats').then((vector) {
+        order.add('query');
+        return vector;
+      });
+      await Future.wait([...posts, query]);
+      expect(await query, embedder.embedQuery('cats'));
+      expect(order.indexOf('query'), lessThan(order.indexOf('post 2')));
+    });
+
     test('fail to start without a model', () {
       expect(EmbeddingWorkers.start('${folder}missing'), throwsStateError);
     });

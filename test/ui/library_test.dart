@@ -7,6 +7,7 @@ import 'package:larder/core/feed.dart';
 import 'package:larder/core/store.dart';
 import 'package:larder/ui/library.dart';
 
+import '../core/fake_web.dart';
 import '../core/tiny_model.dart';
 
 void main() {
@@ -114,5 +115,81 @@ void main() {
     expect(library.noteFor(unread), startsWith('≈ '));
     final read = store.postsOf(store.blogs().first.id).last;
     expect(library.noteFor(read), isNull);
+  });
+
+  test('Continue: a post read partway is started; saving moves it to Saved', () async {
+    final store = storeWithPosts(2);
+    final library = Library(store);
+    addTearDown(library.dispose);
+    final post = store.postsOf(store.blogs().single.id).first;
+    store
+      ..recordOpen(post.id)
+      ..recordDepth(post.id, 0.5);
+    library.leftPost();
+    await Future<void>.delayed(Duration.zero);
+    expect([for (final s in library.started) s.post.id], [post.id]);
+    expect(library.minutesLeft(post, 0.5), 1); // a short post: at least a minute
+
+    library.setSaved(post, true);
+    expect(library.started, isEmpty);
+    expect([for (final p in library.saved) p.id], [post.id]);
+    library.setSaved(post, false);
+    expect(library.saved, isEmpty);
+    expect(library.started, hasLength(1));
+  });
+
+  test('whole articles: fetched for excerpts, marked for paywalls, else left alone', () async {
+    final web = await FakeWeb.start();
+    addTearDown(web.close);
+    String prose(String topic, int count) => [
+      for (var i = 0; i < count; i++)
+        '<p>Line $i about $topic, which runs on, with a comma or two, like prose does.</p>',
+    ].join();
+    final excerpt = '<p>Line 0 about gardens, which runs on…</p><p><a href="x">Read more</a></p>';
+    web.pages['/whole'] = (
+      'text/html',
+      '<html><body><article>${prose('gardens', 30)}</article></body></html>',
+    );
+    web.pages['/paid'] = (
+      'text/html',
+      '<html><body><article>${prose('gardens', 8)}</article>'
+          '<div class="paywall">Subscribe to keep reading</div></body></html>',
+    );
+    final now = DateTime.now();
+    ParsedPost post(String guid, String html, {String? at}) => ParsedPost(
+      guid: guid,
+      title: guid,
+      url: Uri.parse(at ?? web.url('/$guid').toString()),
+      published: now.subtract(const Duration(hours: 1)),
+      html: html,
+    );
+    final store = Store.inMemory()
+      ..addBlog(
+        web.url('/feed'),
+        ParsedFeed(
+          title: 'Alice',
+          siteUrl: null,
+          posts: [
+            post('whole', excerpt),
+            post('paid', excerpt),
+            post('elsewhere', excerpt, at: 'http://127.0.0.1:1/elsewhere'),
+            post('full', prose('gardens', 40)),
+          ],
+        ),
+      );
+    final library = Library(store);
+    addTearDown(library.dispose);
+    await library.fetchArticles();
+
+    final byTitle = {for (final p in store.postsOf(store.blogs().single.id)) p.title: p};
+    ArticleState? state(String title) => store.articleState(byTitle[title]!.id);
+    expect(state('whole'), ArticleState.whole);
+    expect(store.postHtml(byTitle['whole']!.id), contains('Line 29 about gardens'));
+    expect(state('paid'), ArticleState.paywalled);
+    expect(byTitle['paid']!.paywalled, isTrue);
+    expect(store.postHtml(byTitle['paid']!.id), isNot(contains('Subscribe to keep reading')));
+    expect(state('elsewhere'), ArticleState.nothingMore, reason: 'a link to another site');
+    expect(state('full'), ArticleState.feed);
+    expect(web.requests, isNot(contains('/full')));
   });
 }

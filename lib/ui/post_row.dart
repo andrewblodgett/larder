@@ -1,7 +1,9 @@
-/// A post in a list (Home, Picks, a blog's page): its title, about how long it
-/// will take you to read, and how long ago it was posted; on Picks the blog it
-/// is from, on a blog's page what the ranker expects of it. A post you have
-/// opened is dimmed slightly and stays where it is.
+/// A post in a list (Home, Picks, a blog's page): its title, and under it how
+/// long ago it was posted and whether it is paywalled (on Picks also the blog
+/// it is from, on a blog's page
+/// what the ranker expects of it); at the right edge, about how long it will
+/// take you to read. The two times are kept apart so neither reads as the
+/// other. A post you have opened is dimmed slightly and stays where it is.
 library;
 
 import 'package:flutter/widgets.dart';
@@ -19,6 +21,7 @@ class PostRow extends StatelessWidget {
     required this.onOpen,
     this.from,
     this.note,
+    this.minutesLabel = 'min read',
   });
 
   final Post post;
@@ -28,6 +31,9 @@ class PostRow extends StatelessWidget {
 
   /// A faint line under the title (the predicted stars and why).
   final String? note;
+
+  /// What follows [minutes]: "min read", or on Continue "min left".
+  final String minutesLabel;
 
   /// The read time estimate, in whole minutes.
   final int minutes;
@@ -56,6 +62,13 @@ class PostRow extends StatelessWidget {
                       decorationColor: look.colors.detail,
                     ),
                   ),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Text(
+                      [?from, ago(post.published), if (post.paywalled) 'paywalled'].join('  ·  '),
+                      style: look.type.caption.copyWith(color: look.colors.faint),
+                    ),
+                  ),
                   if (note case final note?)
                     Padding(
                       padding: const EdgeInsets.only(top: 2),
@@ -69,7 +82,7 @@ class PostRow extends StatelessWidget {
             ),
             const SizedBox(width: 20),
             Text(
-              [?from, '$minutes min', ago(post.published)].join('   '),
+              '$minutes $minutesLabel',
               style: look.type.caption.copyWith(color: look.colors.faint),
             ),
           ],

@@ -21,10 +21,19 @@ your applications. Run the same line to update. Your blogs and posts live in
 
 ## Using it
 
-Press Ctrl+L (or click Subscribe) and paste the address of any page of a blog: a
-post, its home page, or its feed. Larder finds the feed itself. Blogs are checked
-when the app opens and every half hour after; a blog that keeps failing is left
-alone for longer each time, and says why on the Blogs page.
+Paste the address of any page of a blog into the field at the top right (Ctrl+L
+puts you there) and press Enter or click Subscribe: a post, its home page, or its
+feed all work. Larder finds the feed itself. To subscribe from your browser, copy
+the bookmarklet from Settings into a bookmark; clicking it on any blog hands the
+page to Larder. Blogs are checked when the app opens and every half hour after
+(Settings can change that); a blog that keeps failing is left alone for longer
+each time, and says why on the Blogs page.
+
+When a feed sends only the start of each post, Larder fetches the rest from the
+post's page and keeps the whole article, so you never have to leave to finish
+one. What a paywall hides cannot be fetched (the site cuts it off for anyone not
+signed in): such posts are marked "paywalled" in lists, and end with a note and
+a link to the site.
 
 Home shows every blog with its three newest posts. At first the blogs that
 posted most recently come first; once you have read a while, the blogs with an
@@ -62,12 +71,25 @@ order puts them. A blog that posts too much can go Quiet instead of
 being unsubscribed. The Blogs page groups blogs by how much of each you have read
 over the last three months.
 
+The Continue tab keeps the posts you stopped partway through, with the minutes
+left, and the posts you saved for later (Ctrl+S, or Save under a post's title),
+which stay until you unsave them.
+
+Ctrl+P searches: blogs by name, posts by the words in them, and, with the
+search model, posts about what you typed even when they use other words.
+Ctrl+Shift+P lists every command with its keys. Settings (top right, or Ctrl+,)
+has the theme, frosted glass, text size, spacing and fonts, how often blogs are
+checked, where your library is, and a backup button.
+
 | Keys | Does |
 |---|---|
-| Ctrl+L | subscribe to a blog |
+| Ctrl+L | go to the subscribe field |
 | Ctrl+R | check every blog now |
-| Ctrl+1, Ctrl+2, Ctrl+3 | Home, Picks, Blogs |
-| Esc | back from a blog's page |
+| Ctrl+1, Ctrl+2, Ctrl+3, Ctrl+4 | Home, Picks, Blogs, Continue |
+| Ctrl+P | search |
+| Ctrl+Shift+P | every command |
+| Ctrl+, | settings |
+| Esc | close search or the palette, back from a blog's page |
 | F11 | full screen |
 | Ctrl+Q | quit |
 
@@ -83,6 +105,7 @@ open in Larder, and everything else opens in your browser.
 | j, k, ↓, ↑ | a little down / up |
 | Home, End | top, bottom |
 | Ctrl+Enter | open the post in your browser |
+| Ctrl+S | save the post for later, or unsave it |
 | Esc | close a note or picture, then the post |
 
 On a desktop that can blur what is behind a window, such as COSMIC, the

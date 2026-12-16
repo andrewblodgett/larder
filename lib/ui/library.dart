@@ -4,11 +4,13 @@ library;
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:isolate';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
+import '../core/article.dart';
 import '../core/buckets.dart';
 import '../core/counts.dart';
 import '../core/discovery.dart';
@@ -22,11 +24,30 @@ import '../core/ranking.dart';
 import '../core/read_time.dart';
 import '../core/reasons.dart';
 import '../core/refresh.dart';
+import '../core/search.dart';
+import '../core/settings.dart';
 import '../core/store.dart';
 import '../core/value.dart';
 
-/// How often blogs are checked while the app is open.
-const refreshEvery = Duration(minutes: 30);
+/// How long a post you stopped partway through stays on Continue.
+const continueLasts = Duration(days: 60);
+
+/// How far back Larder fetches the whole text of posts whose feed sent only
+/// their beginning: older ones you open are fetched as you open them.
+const articlesFrom = Duration(days: 30);
+
+/// How many pages are fetched at once, so as not to hammer one blog.
+const articlesAtOnce = 3;
+
+/// Whether [page] is on the same site as one of [blog]'s addresses (a
+/// leading "www." aside).
+bool _sameSite(Uri page, List<Uri> blog) {
+  String bare(String host) => host.startsWith('www.') ? host.substring(4) : host;
+  return blog.any((address) => bare(address.host) == bare(page.host));
+}
+
+/// The shortest search worth embedding: one or two letters mean nothing yet.
+const meaningSearchFrom = 3;
 
 /// How old Home's order may get before coming back to Home retakes it.
 const homeOrderLasts = Duration(hours: 1);
@@ -122,6 +143,30 @@ class Library extends ChangeNotifier {
     ];
   }
 
+  /// Continue: posts you started and stopped partway through (the most
+  /// recently read first, with how far you got), and posts you saved.
+  List<({Post post, double depth})> get started => _started;
+  List<({Post post, double depth})> _started = const [];
+  List<Post> get saved => _saved;
+  List<Post> _saved = const [];
+
+  bool isSaved(Post post) => store.isSaved(post.id);
+
+  void setSaved(Post post, bool saved) {
+    store.setSaved(post.id, saved);
+    _reload();
+  }
+
+  /// About how many minutes are left of [post], [depth] of the way through.
+  int minutesLeft(Post post, double depth) {
+    final whole = _readTime.estimate(
+      words: post.wordCount,
+      counts: post.counts,
+      blogId: post.blogId,
+    );
+    return math.max(1, (whole.inSeconds * (1 - depth) / 60).round());
+  }
+
   /// What the ranker learned, or null until it has enough to go on (Home is
   /// then newest first, and Picks hidden).
   Ranking? get ranking => _ranking;
@@ -145,7 +190,20 @@ class Library extends ChangeNotifier {
   bool get refreshing => _refreshing;
   bool _refreshing = false;
 
-  /// Refresh now, then every [refreshEvery].
+  /// How often every blog is checked, which the settings page sets. A change
+  /// takes effect from the next check.
+  Duration get checkEvery => _checkEvery;
+  Duration _checkEvery = const Settings().checkEvery;
+  set checkEvery(Duration every) {
+    if (every == _checkEvery) return;
+    _checkEvery = every;
+    if (_timer != null) {
+      _timer!.cancel();
+      _timer = Timer.periodic(every, (_) => refresh());
+    }
+  }
+
+  /// Refresh now, then every [checkEvery].
   void startRefreshing() {
     unawaited(countUncounted());
     unawaited(embedUnembedded());
@@ -153,7 +211,7 @@ class Library extends ChangeNotifier {
         .then((_) => refitRanking())
         .catchError((Object error) => debugPrint('fitting at start failed: $error'));
     unawaited(refresh());
-    _timer ??= Timer.periodic(refreshEvery, (_) => refresh());
+    _timer ??= Timer.periodic(_checkEvery, (_) => refresh());
   }
 
   Future<void> refresh() async {
@@ -175,7 +233,103 @@ class Library extends ChangeNotifier {
       }
       _reload();
       unawaited(embedUnembedded());
+      unawaited(fetchArticles());
     }
+  }
+
+  // --- whole articles ---
+
+  /// Looks at the pages of recent posts whose feed sent only their beginning
+  /// (see core/article.dart), a few at a time, and keeps the whole text where
+  /// a page has it.
+  Future<void> fetchArticles() async {
+    if (_fetchingArticles || _disposed) return;
+    _fetchingArticles = true;
+    var found = false;
+    try {
+      while (!_disposed) {
+        final since = DateTime.now().subtract(articlesFrom);
+        final batch = store.unlookedPosts(since: since, limit: articlesAtOnce);
+        if (batch.isEmpty) break;
+        final results = await Future.wait([for (final post in batch) _lookAtPage(post)]);
+        found = found || results.any((changed) => changed);
+      }
+    } finally {
+      _fetchingArticles = false;
+    }
+    if (found && !_disposed) _articlesChanged();
+  }
+
+  bool _fetchingArticles = false;
+
+  /// Looks at [post]'s page now, if that has not been done or did not work,
+  /// for the reader to show the whole text. True when the text changed.
+  Future<bool> fetchArticleNow(Post post) async {
+    final state = store.articleState(post.id);
+    if (state != null && state != ArticleState.failed) return false;
+    final lookup = store.pageLookup(post.id);
+    if (lookup == null) return false;
+    final changed = await _lookAtPage(lookup);
+    if (changed && !_disposed) _articlesChanged();
+    return changed;
+  }
+
+  /// A post's text changed: count, embed and list it again.
+  void _articlesChanged() {
+    _reload();
+    unawaited(countUncounted());
+    unawaited(embedUnembedded());
+  }
+
+  /// Fetches [lookup]'s page and notes what came of it, always, so a post is
+  /// never looked at twice in the background. True when the text changed
+  /// or the post was found to be paywalled.
+  Future<bool> _lookAtPage(PageLookup lookup) async {
+    try {
+      return await _tryPage(lookup);
+    } on Object catch (error) {
+      // A page the extractor choked on: noted, so it is not tried again in
+      // the background, and opening the post tries once more.
+      debugPrint('post ${lookup.postId}: looking at its page failed: $error');
+      if (!_disposed) store.saveArticle(lookup.postId, ArticleState.failed);
+      return false;
+    }
+  }
+
+  Future<bool> _tryPage(PageLookup lookup) async {
+    final feedHtml = lookup.feedHtml;
+    if (!await Isolate.run(() => looksCutOff(feedHtml))) {
+      if (!_disposed) store.saveArticle(lookup.postId, ArticleState.feed);
+      return false;
+    }
+    if (!_sameSite(lookup.url, lookup.blogAddresses)) {
+      if (!_disposed) store.saveArticle(lookup.postId, ArticleState.nothingMore);
+      return false;
+    }
+    final FetchResult page;
+    try {
+      page = await fetcher.get(lookup.url);
+    } on FetchError {
+      if (!_disposed) store.saveArticle(lookup.postId, ArticleState.failed);
+      return false;
+    }
+    if (_disposed) return false;
+    if (!page.ok) {
+      store.saveArticle(lookup.postId, ArticleState.failed);
+      return false;
+    }
+    final (body, url, title) = (page.body, page.url, lookup.title);
+    final article = await Isolate.run(
+      () => extractArticle(body, url, feedHtml: feedHtml, title: title),
+    );
+    if (_disposed) return false;
+    final state = switch (article.outcome) {
+      ArticleOutcome.whole => ArticleState.whole,
+      ArticleOutcome.paywalled => ArticleState.paywalled,
+      ArticleOutcome.nothingMore => ArticleState.nothingMore,
+    };
+    store.saveArticle(lookup.postId, state, html: article.html);
+    return article.html != null || state == ArticleState.paywalled;
   }
 
   /// Counts the content of posts saved without counts (by subscribing, or by
@@ -235,6 +389,7 @@ class Library extends ChangeNotifier {
       final vectors = await workers.embed(title, html);
       if (_disposed) return;
       store.saveEmbedding(id, workers.modelName, title: vectors.title, body: vectors.body);
+      _meaningIndex = null;
     } on EmbeddingFailed catch (error) {
       if (_disposed) return;
       // Saved without vectors, so it is not tried again with this model.
@@ -474,6 +629,11 @@ class Library extends ChangeNotifier {
 
   final _seenInThisOrder = <int>{};
 
+  /// Called as the reader closes, its last depth and time saved: Continue
+  /// may have gained or lost the post. After the frame, since the reader
+  /// leaves in the middle of one.
+  void leftPost() => Future.microtask(_reload);
+
   /// Records that [post] was opened, so it shows as read.
   void markOpened(Post post) {
     store.recordOpen(post.id);
@@ -491,6 +651,61 @@ class Library extends ChangeNotifier {
     return found.feed.title;
   }
 
+  /// Backs the library up to [folder]/larder-YYYY-MM-DD.db (today's copy
+  /// replacing any earlier one from today), returning the copy's path.
+  String backUp(String folder) {
+    final today = DateTime.now().toIso8601String().substring(0, 10);
+    Directory(folder).createSync(recursive: true);
+    final path = '$folder/larder-$today.db';
+    store.backUpTo(path);
+    return path;
+  }
+
+  // --- search ---
+
+  /// Blogs whose names start the way [typed] does, word by word.
+  List<Blog> searchBlogs(String typed) => [
+    for (final blog in _blogs)
+      if (namesBlog(blog.title, typed)) blog,
+  ];
+
+  /// Posts with every word of [typed] in them, best first, each with a line
+  /// around the matches.
+  List<({Post post, String snippet, List<Span> spans})> searchText(String typed) =>
+      store.searchText(typed);
+
+  /// The [limit] posts closest in meaning to [typed], closest first, or none
+  /// without a model. It waits for a worker, behind at most the posts they
+  /// are embedding now.
+  ///
+  /// There is no cutoff for "close enough": how alike two unrelated texts
+  /// look varies too much from model to model. The text matches come first
+  /// in the results, and these only follow them.
+  Future<List<Post>> searchMeaning(String typed, {int limit = 8}) async {
+    if (typed.trim().length < meaningSearchFrom) return const [];
+    final workers = await _startWorkers();
+    if (workers == null || _disposed) return const [];
+    final Float32List query;
+    try {
+      query = await workers.embedQuery(typed.trim());
+    } on EmbeddingFailed {
+      return const [];
+    } on WorkersStopped {
+      return const [];
+    }
+    if (_disposed) return const [];
+    final index = _meaningIndex ??= MeaningIndex({
+      for (final MapEntry(key: id, value: vectors) in store.embeddings(workers.modelName).entries)
+        id: vectors.body ?? vectors.title,
+    });
+    return store.postsWithIds(index.nearest(query, limit: limit));
+  }
+
+  /// Every embedded post's vector (its body's, or its title's for a post
+  /// without text), loaded at the first meaning search and again after more
+  /// posts are embedded.
+  MeaningIndex? _meaningIndex;
+
   void unsubscribe(int blogId) {
     store.removeBlog(blogId);
     _reload();
@@ -501,8 +716,10 @@ class Library extends ChangeNotifier {
     if (_disposed) return;
     _blogs = store.blogs();
     _latest = store.latestPosts();
-    _picks = store.postsWithIds(_pickIds);
     final now = DateTime.now();
+    _picks = store.postsWithIds(_pickIds);
+    _started = store.startedPosts(since: now.subtract(continueLasts), through: readTimeThrough);
+    _saved = store.savedPosts();
     final reading = store.readingByBlog(now.subtract(bucketWindow));
     _buckets = {
       for (final blog in _blogs)

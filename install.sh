@@ -29,19 +29,22 @@ mv "$temp/larder" "$app"
 rm -rf "$app.old"
 
 # The launcher entry's name must be the app's id, so the desktop matches the
-# running window to it.
+# running window to it. It also claims larder:// links, which the bookmarklet
+# opens to subscribe to the blog you are looking at.
 mkdir -p "$data/applications"
 cat > "$data/applications/$id.desktop" <<DESKTOP
 [Desktop Entry]
 Type=Application
 Name=Larder
 Comment=A calm feed reader for the blogs you follow
-Exec="$app/larder"
+Exec="$app/larder" %u
 Icon=application-rss+xml
 Terminal=false
 Categories=Network;News;
 StartupWMClass=$id
+MimeType=x-scheme-handler/larder;
 DESKTOP
 update-desktop-database "$data/applications" 2>/dev/null || true
+xdg-mime default "$id.desktop" x-scheme-handler/larder 2>/dev/null || true
 
 echo "Installed. Open Larder from your applications."

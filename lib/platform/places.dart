@@ -16,6 +16,15 @@ String dataFolder() {
 /// it: Larder then ranks without looking at what posts are about.
 String modelFolder() => '${File(Platform.resolvedExecutable).parent.path}/data/search-model';
 
+/// Opens [folder] in your file manager.
+Future<void> openFolder(String folder) async {
+  try {
+    await Process.start('xdg-open', [folder], mode: ProcessStartMode.detached);
+  } on ProcessException {
+    // No xdg-open: nothing sensible to do.
+  }
+}
+
 /// Opens [url] in your default browser (or, for a mailto: link, your mail app).
 Future<void> openInBrowser(Uri url) async {
   if (!['http', 'https', 'mailto'].contains(url.scheme)) return;

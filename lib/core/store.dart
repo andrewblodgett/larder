@@ -7,6 +7,7 @@
 /// so the file never needs a migration just to add them.
 library;
 
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:sqlite3/sqlite3.dart';
@@ -14,10 +15,57 @@ import 'package:sqlite3/sqlite3.dart';
 import 'counts.dart';
 import 'features.dart';
 import 'feed.dart';
+import 'search.dart';
 import 'text.dart';
 
 /// Bumped whenever the schema changes; [Store] upgrades older files step by step.
-const schemaVersion = 3;
+const schemaVersion = 5;
+
+/// What came of looking at a post's page for the rest of its text.
+enum ArticleState {
+  /// The feed's text looked whole, so the page was not fetched.
+  feed,
+
+  /// The page had the whole post, which replaced the feed's text.
+  whole,
+
+  /// The page cut the post off behind a paywall. Its free part replaced the
+  /// feed's text when it was longer.
+  paywalled,
+
+  /// The page said no more than the feed.
+  nothingMore,
+
+  /// The page could not be fetched. Tried again when you open the post.
+  failed,
+}
+
+/// What looking at a post's page for the rest of its text needs.
+class PageLookup {
+  const PageLookup({
+    required this.postId,
+    required this.url,
+    required this.title,
+    required this.feedHtml,
+    required this.blogAddresses,
+  });
+
+  final int postId;
+
+  /// The post's page.
+  final Uri url;
+  final String title;
+
+  /// The post's text as the feed gave it.
+  final String feedHtml;
+
+  /// The blog's feed and site, whose host the page must be on: a post whose
+  /// address is elsewhere links to someone else's article.
+  final List<Uri> blogAddresses;
+}
+
+/// The posts whose text came from their page, which a refresh leaves alone.
+const _fetched = "posts.article IN ('whole', 'paywalled')";
 
 /// How a blog is treated on Home, on top of the order (PLAN.md §4).
 enum Level {
@@ -74,6 +122,7 @@ class Post {
     required this.wordCount,
     this.counts = ContentCounts.none,
     this.read = false,
+    this.paywalled = false,
   });
 
   final int id;
@@ -87,6 +136,9 @@ class Post {
 
   /// Whether you have opened it. Read posts are dimmed and stay where they are.
   final bool read;
+
+  /// Whether the rest of it is behind a paywall on its site.
+  final bool paywalled;
 }
 
 /// What a refresh needs to know about a feed to ask politely.
@@ -114,6 +166,16 @@ class FeedState {
 
 class Store {
   Store._(this._db) {
+    // The search index keeps posts' plain text, which only Dart can work out
+    // from their HTML: its triggers call this. (So a tool other than Larder
+    // that changes a post's text fails, rather than leaving the index stale.)
+    _db.createFunction(
+      functionName: 'plain_text',
+      function: (arguments) => plainText(arguments[0] as String),
+      argumentCount: const AllowedArgumentCount(1),
+      deterministic: true,
+      directOnly: false,
+    );
     _db.execute('PRAGMA foreign_keys = ON');
     _db.execute('PRAGMA journal_mode = WAL');
     _migrate();
@@ -207,6 +269,44 @@ class Store {
       // a new model embeds everything again rather than mixing two spaces.
       _db.execute('ALTER TABLE posts ADD COLUMN embedded_with TEXT');
       _db.userVersion = 3;
+    }
+    if (_db.userVersion < 4) {
+      // Posts you saved for later, which the Continue tab keeps.
+      _db.execute('''
+        CREATE TABLE saved (
+          post_id INTEGER PRIMARY KEY REFERENCES posts(id) ON DELETE CASCADE,
+          at INTEGER NOT NULL
+        )
+      ''');
+      _db.userVersion = 4;
+    }
+    if (_db.userVersion < 5) {
+      // Posts' words, for search (Ctrl+P), kept in step with the posts by
+      // triggers. Its rowid is the post's id. Porter stemming, so "reading"
+      // finds "read"; unicode61 folds case and accents.
+      _db.execute('''
+        CREATE VIRTUAL TABLE post_text USING fts5(
+          title, body, tokenize = 'porter unicode61 remove_diacritics 2'
+        );
+        INSERT INTO post_text (rowid, title, body)
+          SELECT id, title, plain_text(html) FROM posts;
+        CREATE TRIGGER post_text_insert AFTER INSERT ON posts BEGIN
+          INSERT INTO post_text (rowid, title, body)
+            VALUES (new.id, new.title, plain_text(new.html));
+        END;
+        CREATE TRIGGER post_text_update AFTER UPDATE OF title, html ON posts
+          WHEN old.title IS NOT new.title OR old.html IS NOT new.html BEGIN
+          UPDATE post_text SET title = new.title, body = plain_text(new.html)
+            WHERE rowid = old.id;
+        END;
+        CREATE TRIGGER post_text_delete AFTER DELETE ON posts BEGIN
+          DELETE FROM post_text WHERE rowid = old.id;
+        END;
+      ''');
+      // What came of looking at a post's page for the rest of its text
+      // (null: not looked yet); see ArticleState.
+      _db.execute('ALTER TABLE posts ADD COLUMN article TEXT');
+      _db.userVersion = 5;
     }
   }
 
@@ -322,15 +422,23 @@ class Store {
                          picture_count, table_count, equation_count, code_count, counted)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT (feed_id, guid) DO UPDATE SET
-        title = excluded.title, url = excluded.url, html = excluded.html,
-        word_count = excluded.word_count,
-        picture_count = excluded.picture_count, table_count = excluded.table_count,
-        equation_count = excluded.equation_count, code_count = excluded.code_count,
-        counted = excluded.counted,
+        title = excluded.title, url = excluded.url,
+        -- A post whose whole text came from its page (see saveArticle) keeps
+        -- it: the feed only has the beginning. (SET reads the row as it was.)
+        html = CASE WHEN $_fetched THEN posts.html ELSE excluded.html END,
+        word_count = CASE WHEN $_fetched THEN posts.word_count ELSE excluded.word_count END,
+        picture_count = CASE WHEN $_fetched THEN posts.picture_count ELSE excluded.picture_count END,
+        table_count = CASE WHEN $_fetched THEN posts.table_count ELSE excluded.table_count END,
+        equation_count = CASE WHEN $_fetched THEN posts.equation_count
+                              ELSE excluded.equation_count END,
+        code_count = CASE WHEN $_fetched THEN posts.code_count ELSE excluded.code_count END,
+        counted = CASE WHEN $_fetched THEN posts.counted ELSE excluded.counted END,
         -- Every refresh saves the whole feed again; only a post whose text
-        -- changed needs embedding again. (SET reads the row as it was.)
-        embedded_with = CASE WHEN posts.html = excluded.html AND posts.title = excluded.title
-                             THEN posts.embedded_with END
+        -- changed needs embedding again, or looking at its page again.
+        embedded_with = CASE WHEN ($_fetched OR posts.html = excluded.html)
+                                  AND posts.title = excluded.title
+                             THEN posts.embedded_with END,
+        article = CASE WHEN $_fetched OR posts.html = excluded.html THEN posts.article END
     ''');
     _db.execute('BEGIN');
     try {
@@ -427,7 +535,7 @@ class Store {
     for (final row in _db.select('''
       SELECT posts.id, posts.feed_id, feeds.title AS blog, posts.title, posts.url,
              posts.published, posts.word_count, posts.picture_count, posts.table_count,
-             posts.equation_count, posts.code_count,
+             posts.equation_count, posts.code_count, posts.article,
              EXISTS (
                SELECT 1 FROM events WHERE events.post_id = posts.id AND events.kind = 'open'
              ) AS read
@@ -448,8 +556,37 @@ class Store {
           code: row['code_count'] as int,
         ),
         read: row['read'] == 1,
+        paywalled: row['article'] == ArticleState.paywalled.name,
       ),
   ];
+
+  /// Posts with every word of [typed] in them (the last may be unfinished),
+  /// best match first, each with a line of its text around the matches.
+  /// A match in the title counts for more than one in the body.
+  List<({Post post, String snippet, List<Span> spans})> searchText(String typed, {int limit = 40}) {
+    final query = textQuery(typed);
+    if (query == null) return const [];
+    final matches = _db.select(
+      '''
+      SELECT rowid AS id, snippet(post_text, 1, ?, ?, '…', 16) AS snippet
+      FROM post_text WHERE post_text MATCH ?
+      ORDER BY bm25(post_text, 4.0, 1.0) LIMIT ?
+      ''',
+      [matchStart, matchEnd, query, limit],
+    );
+    if (matches.isEmpty) return const [];
+    final byId = {
+      for (final post in postsWithIds([for (final row in matches) row['id'] as int])) post.id: post,
+    };
+    final found = <({Post post, String snippet, List<Span> spans})>[];
+    for (final row in matches) {
+      final post = byId[row['id']];
+      if (post == null) continue;
+      final (snippet, spans) = unmark(row['snippet'] as String);
+      found.add((post: post, snippet: snippet, spans: spans));
+    }
+    return found;
+  }
 
   /// Posts whose content has not been counted yet (saved before counting
   /// existed, or by a path that did not count), a batch at a time.
@@ -677,6 +814,58 @@ class Store {
       row['feed_id'] as int: (published: row['published'] as int, opened: row['opened'] as int),
   };
 
+  // --- Continue ---
+
+  bool isSaved(int postId) =>
+      _db.select('SELECT 1 FROM saved WHERE post_id = ?', [postId]).isNotEmpty;
+
+  /// Saves [postId] for later, or with false takes it off the list.
+  void setSaved(int postId, bool saved, {DateTime? at}) => saved
+      ? _db.execute('INSERT OR IGNORE INTO saved (post_id, at) VALUES (?, ?)', [
+          postId,
+          (at ?? DateTime.now()).millisecondsSinceEpoch,
+        ])
+      : _db.execute('DELETE FROM saved WHERE post_id = ?', [postId]);
+
+  /// Saved posts, the most recently saved first.
+  List<Post> savedPosts() => _posts(
+    'JOIN saved ON saved.post_id = posts.id ORDER BY saved.at DESC, posts.id DESC',
+    const [],
+  );
+
+  /// Posts you started and stopped partway through: opened, read for at
+  /// least [minimumTime] or to [minimumDepth], not as far as [through], last
+  /// read since [since], and not saved (those are listed apart). The most
+  /// recently read first, each with how far you got.
+  List<({Post post, double depth})> startedPosts({
+    required DateTime since,
+    required double through,
+    double minimumDepth = 0.1,
+    Duration minimumTime = const Duration(seconds: 30),
+  }) {
+    final rows = _db.select(
+      '''
+      SELECT post_id, MAX(CASE WHEN kind = 'depth' THEN value END) AS depth,
+             SUM(CASE WHEN kind = 'dwell' THEN value END) AS seconds, MAX(at) AS last
+      FROM events
+      WHERE kind IN ('open', 'depth', 'dwell')
+        AND post_id NOT IN (SELECT post_id FROM saved)
+      GROUP BY post_id
+      HAVING SUM(kind = 'open') > 0 AND last >= ?
+         AND COALESCE(depth, 0) < ?
+         AND (COALESCE(depth, 0) >= ? OR COALESCE(seconds, 0) >= ?)
+      ORDER BY last DESC
+    ''',
+      [since.millisecondsSinceEpoch, through, minimumDepth, minimumTime.inSeconds],
+    );
+    final depths = {
+      for (final row in rows) row['post_id'] as int: (row['depth'] as num? ?? 0).toDouble(),
+    };
+    return [
+      for (final post in postsWithIds(depths.keys.toList())) (post: post, depth: depths[post.id]!),
+    ];
+  }
+
   // --- fitted models ---
 
   /// Keeps a fitted model ([model] names which: "read time", later "ranker"),
@@ -712,6 +901,66 @@ class Store {
       'ON CONFLICT (post_id) DO UPDATE SET paragraph = excluded.paragraph, '
       'offset = excluded.offset, at = excluded.at',
       [postId, block, fraction, (at ?? DateTime.now()).millisecondsSinceEpoch],
+    );
+  }
+
+  /// Writes a copy of the whole library to [path], replacing any file
+  /// there: consistent even while Larder is writing, since SQLite copies one
+  /// moment of it.
+  void backUpTo(String path) {
+    final file = File(path);
+    if (file.existsSync()) file.deleteSync();
+    _db.execute('VACUUM INTO ?', [path]);
+  }
+
+  // --- whole articles ---
+
+  /// Posts published since [since] whose page has not been looked at for
+  /// the rest of their text, newest first.
+  List<PageLookup> unlookedPosts({required DateTime since, int limit = 50}) => _pageLookups(
+    'WHERE posts.article IS NULL AND posts.url IS NOT NULL AND posts.published >= ? '
+    'ORDER BY posts.published DESC LIMIT ?',
+    [since.millisecondsSinceEpoch, limit],
+  );
+
+  /// What looking at [postId]'s page needs, or null for a post without one.
+  PageLookup? pageLookup(int postId) =>
+      _pageLookups('WHERE posts.id = ? AND posts.url IS NOT NULL', [postId]).firstOrNull;
+
+  List<PageLookup> _pageLookups(String where, List<Object?> parameters) => [
+    for (final row in _db.select('''
+      SELECT posts.id, posts.url, posts.title, posts.html, feeds.url AS feed_url, feeds.site_url
+      FROM posts JOIN feeds ON feeds.id = posts.feed_id $where
+    ''', parameters))
+      PageLookup(
+        postId: row['id'] as int,
+        url: Uri.parse(row['url'] as String),
+        title: row['title'] as String,
+        feedHtml: row['html'] as String,
+        blogAddresses: [Uri.parse(row['feed_url'] as String), ?_uri(row['site_url'])],
+      ),
+  ];
+
+  /// What came of looking at [postId]'s page, null if not looked yet.
+  ArticleState? articleState(int postId) {
+    final value = _db.select('SELECT article FROM posts WHERE id = ?', [
+      postId,
+    ]).firstOrNull?['article'];
+    return value == null ? null : ArticleState.values.byName(value as String);
+  }
+
+  /// Notes what came of looking at [postId]'s page, and with [html], the
+  /// text found there, which takes the place of the feed's from now on: it
+  /// is counted, embedded and indexed for search again.
+  void saveArticle(int postId, ArticleState state, {String? html}) {
+    if (html == null) {
+      _db.execute('UPDATE posts SET article = ? WHERE id = ?', [state.name, postId]);
+      return;
+    }
+    _db.execute(
+      'UPDATE posts SET article = ?, html = ?, word_count = ?, counted = 0, embedded_with = NULL '
+      'WHERE id = ?',
+      [state.name, html, wordCount(html), postId],
     );
   }
 

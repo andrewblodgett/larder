@@ -2,14 +2,31 @@
 /// is showing) and the keys that act on them.
 library;
 
+import 'dart:async';
+import 'dart:io';
+
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../core/appearance.dart';
+import '../core/larder_link.dart';
+import '../core/settings.dart';
 import '../core/store.dart';
 import '../platform/picture_cache.dart';
+import '../platform/single_instance.dart';
 import '../platform/window.dart';
+import 'commands.dart';
 import 'library.dart';
+import 'subscribe_field.dart';
+
+/// What can drop down under the top bar, one at a time.
+enum Sheet {
+  /// Search (Ctrl+P).
+  search,
+
+  /// The command palette (Ctrl+Shift+P).
+  commands,
+}
 
 /// The tabs in the top bar.
 enum LarderPage {
@@ -17,7 +34,11 @@ enum LarderPage {
 
   /// Shown once the ranker has enough to go on.
   picks('Picks'),
-  blogs('Blogs');
+  blogs('Blogs'),
+  continuing('Continue'),
+
+  /// Not a tab: reached from the "Settings" link at the right of the bar.
+  settings('Settings');
 
   const LarderPage(this.title);
   final String title;
@@ -28,13 +49,49 @@ class AppState extends ChangeNotifier {
     required this.library,
     required this.window,
     required this.pictures,
-    this.appearance = const Appearance(),
-  });
+    Settings settings = const Settings(),
+    this.settingsFile,
+    this.instance,
+  }) : _settings = settings {
+    library.checkEvery = settings.checkEvery;
+  }
 
   final Library library;
   final AppWindow window;
   final PictureCache pictures;
-  final Appearance appearance;
+
+  /// What the settings page changes.
+  Settings get settings => _settings;
+  Settings _settings;
+
+  Appearance get appearance => _settings.appearance;
+
+  /// Where settings are saved, or null not to save them (tests).
+  final File? settingsFile;
+
+  /// The folder holding the library and settings, when there is one.
+  String? get dataFolder => settingsFile?.parent.path;
+
+  /// Applies and saves [settings]: the look at once, frosted glass in the
+  /// window, how often blogs are checked from the next check.
+  Future<void> changeSettings(Settings settings) async {
+    final frostChanged = settings.appearance.frost != _settings.appearance.frost;
+    _settings = settings;
+    library.checkEvery = settings.checkEvery;
+    notifyListeners();
+    if (frostChanged) await window.setFrost(settings.appearance.frost);
+    final file = settingsFile;
+    if (file != null) {
+      // Written beside and moved over, so a crash never leaves half a file.
+      final temporary = File('${file.path}.new');
+      await temporary.writeAsString(settings.toJsonText(), flush: true);
+      await temporary.rename(file.path);
+    }
+  }
+
+  /// The claim to be the one Larder running, given up on quitting so the
+  /// next launch starts fresh instead of finding a dead socket.
+  final SingleInstance? instance;
 
   /// The post open in the reader, or null for the list.
   Post? get reading => _reading;
@@ -53,9 +110,12 @@ class AppState extends ChangeNotifier {
   int? get blogPage => _blogPage;
   int? _blogPage;
 
-  /// Whether the subscribe field is open under the top bar.
-  bool get subscribing => _subscribing;
-  bool _subscribing = false;
+  /// What is open under the top bar, or null.
+  Sheet? get sheet => _sheet;
+  Sheet? _sheet;
+
+  /// Every command, with its keys: [onKey] and the palette read this.
+  late final List<Command> commands = buildCommands(this);
 
   Future<void> start() async {
     await window.connect();
@@ -76,7 +136,7 @@ class AppState extends ChangeNotifier {
   void openBlog(int blogId) {
     _blogPage = blogId;
     _reading = null;
-    _subscribing = false;
+    _sheet = null;
     notifyListeners();
   }
 
@@ -89,7 +149,8 @@ class AppState extends ChangeNotifier {
 
   void openPost(Post post) {
     _reading = post;
-    _subscribing = false;
+    _readingSaved = library.isSaved(post);
+    _sheet = null;
     library.markOpened(post);
     notifyListeners();
   }
@@ -121,6 +182,7 @@ class AppState extends ChangeNotifier {
         onTimeout: () {},
       );
     }
+    await instance?.close();
     await window.close();
   }
 
@@ -136,46 +198,86 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// An address a `larder://subscribe` link brought, waiting for the
+  /// subscribe field to look it up (it sets this back to null when it does).
+  final linkedAddress = ValueNotifier<Uri?>(null);
+
+  /// Acts on what Larder was started with, or what a later launch handed
+  /// over: a `larder://subscribe` link puts its address in the subscribe
+  /// field, which looks it up, and brings the window forward. Anything else
+  /// is ignored.
+  void handleArguments(List<String> arguments) {
+    for (final argument in arguments) {
+      final address = subscribeAddress(argument);
+      if (address == null) continue;
+      linkedAddress.value = address;
+      unawaited(window.present());
+    }
+  }
+
+  /// The subscribe field in the top bar, which Ctrl+L focuses.
+  final subscribeFocus = FocusNode(debugLabel: 'subscribe');
+
+  /// What the last address given to the subscribe field came to, shown under
+  /// the bar until a click elsewhere, or null.
+  final subscribeNote = ValueNotifier<SubscribeNote?>(null);
+
+  /// Puts the subscribe note away, unless it is still looking.
+  void dismissSubscribeNote() {
+    if (subscribeNote.value?.busy ?? false) return;
+    subscribeNote.value = null;
+  }
+
+  /// Moves the keyboard to the subscribe field (Ctrl+L).
   void openSubscribe() {
-    _subscribing = true;
+    _sheet = null;
+    showChrome();
+    notifyListeners();
+    subscribeFocus.requestFocus();
+  }
+
+  void openSheet(Sheet sheet) {
+    _sheet = sheet;
     notifyListeners();
   }
 
-  void closeSubscribe() {
-    if (!_subscribing) return;
-    _subscribing = false;
+  void closeSheet() {
+    if (_sheet == null) return;
+    _sheet = null;
     notifyListeners();
   }
 
-  /// Keys the focused widget did not handle.
-  ///
-  ///     Ctrl+L   subscribe to a blog      Ctrl+R   check every blog now
-  ///     Ctrl+1   Home      Ctrl+2   Picks      Ctrl+3   Blogs
-  ///     F11      full screen              Ctrl+Q   quit
-  ///     Esc      close the subscribe field, or a blog's page
+  /// Whether the post being read is saved for later.
+  bool get readingSaved => _readingSaved;
+  bool _readingSaved = false;
+
+  /// Saves the post being read for later, or unsaves it (Ctrl+S).
+  void toggleSaved() {
+    final post = _reading;
+    if (post == null) return;
+    _readingSaved = !_readingSaved;
+    library.setSaved(post, _readingSaved);
+    notifyListeners();
+  }
+
+  /// Keys the focused widget did not handle: a command's keys run it (see
+  /// commands.dart), and Esc closes the top layer that the page itself did
+  /// not: the sheet, else a blog's page.
   KeyEventResult onKey(KeyEvent event) {
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
-    final ctrl = HardwareKeyboard.instance.isControlPressed;
-    final key = event.logicalKey;
-    void Function()? action;
-    if (ctrl && key == LogicalKeyboardKey.keyL) action = openSubscribe;
-    if (ctrl && key == LogicalKeyboardKey.keyR) action = library.refresh;
-    if (ctrl && key == LogicalKeyboardKey.digit1) action = () => show(LarderPage.home);
-    if (ctrl && key == LogicalKeyboardKey.digit2 && library.ranking != null) {
-      action = () => show(LarderPage.picks);
-    }
-    if (ctrl && key == LogicalKeyboardKey.digit3) action = () => show(LarderPage.blogs);
-    if (ctrl && key == LogicalKeyboardKey.keyQ) action = quit;
-    if (key == LogicalKeyboardKey.f11) action = window.toggleFullscreen;
-    if (key == LogicalKeyboardKey.escape) {
-      if (_subscribing) {
-        action = closeSubscribe;
+    if (event.logicalKey == LogicalKeyboardKey.escape) {
+      if (_sheet != null) {
+        closeSheet();
       } else if (_blogPage != null) {
-        action = closeBlog;
+        closeBlog();
+      } else {
+        return KeyEventResult.ignored;
       }
+      return KeyEventResult.handled;
     }
-    if (action == null) return KeyEventResult.ignored;
-    action();
+    final command = commandFor(commands, event);
+    if (command == null) return KeyEventResult.ignored;
+    command.run();
     return KeyEventResult.handled;
   }
 }

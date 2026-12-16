@@ -80,10 +80,11 @@ class TypeScale {
     required double height,
     double letterSpacing = 0,
   }) => TextStyle(
-    fontFamily: family,
+    // No family: the desktop's own font.
+    fontFamily: family == systemFont ? null : family,
     // Characters beyond basic Latin (Polish, Czech, Turkish…) live in a
     // separate "Ext" family, so each font file stays small.
-    fontFamilyFallback: ['$family Ext'],
+    fontFamilyFallback: family == systemFont ? null : ['$family Ext'],
     fontSize: size,
     height: height,
     letterSpacing: letterSpacing,
