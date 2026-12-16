@@ -11,9 +11,18 @@ import 'look.dart';
 /// Gives [builder] whether the pointer is over it or it has keyboard focus,
 /// and runs [onTap] on a click, Enter or Space.
 class Clickable extends StatefulWidget {
-  const Clickable({super.key, required this.onTap, required this.builder, this.tooltip});
+  const Clickable({
+    super.key,
+    required this.onTap,
+    required this.builder,
+    this.tooltip,
+    this.onMiddleClick,
+  });
 
   final VoidCallback? onTap;
+
+  /// A click with the middle button (the wheel), if it does something.
+  final VoidCallback? onMiddleClick;
   final Widget Function(BuildContext context, bool hovered, bool focused) builder;
   final String? tooltip;
 
@@ -38,6 +47,7 @@ class _ClickableState extends State<Clickable> {
       },
       child: GestureDetector(
         onTap: widget.onTap,
+        onTertiaryTapUp: widget.onMiddleClick == null ? null : (_) => widget.onMiddleClick!(),
         behavior: HitTestBehavior.opaque,
         child: widget.builder(context, _hovered && enabled, _focused),
       ),

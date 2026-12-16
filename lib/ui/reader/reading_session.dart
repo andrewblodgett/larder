@@ -53,6 +53,9 @@ class ReadingSession {
   /// You did something: scrolled, pointed, pressed a key.
   void touch() => _active.touch(_now());
 
+  /// All the active reading so far in this session.
+  Duration get activeSoFar => _active.total(_now());
+
   /// How far through the post the bottom of the window is, 0 to 1. Only the
   /// farthest counts.
   void reached(double depth) {

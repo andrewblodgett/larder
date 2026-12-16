@@ -201,11 +201,14 @@ dom.Element? _noteContainer(dom.Element target) {
   while (element != null) {
     final tag = element.localName;
     final classes = element.className.toLowerCase().split(RegExp(r'\s+'));
+    // The target's own text is a marker's (a number) only when the target is
+    // inside the note; a paragraph pointed at directly is the note itself.
+    final markerLength = element == target ? 0 : _label(target.text).length;
     final isNote =
         tag == 'li' ||
         tag == 'aside' ||
         (tag == 'div' && classes.any((c) => c == 'footnote' || c == 'easy-footnote-single')) ||
-        (tag == 'p' && element.text.trim().length > _label(target.text).length + 2);
+        (tag == 'p' && element.text.trim().length > markerLength + 2);
     if (isNote) return element;
     if (tag == 'div' && _hasRealText(element, target)) return element;
     element = element.parent;

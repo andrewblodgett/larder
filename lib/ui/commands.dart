@@ -70,20 +70,13 @@ List<Command> buildCommands(AppState app) {
       run: () => app.show(LarderPage.home),
     ),
     Command(
-      title: 'Picks',
-      keys: const Keystroke.ctrl(LogicalKeyboardKey.digit2),
-      run: () => app.show(LarderPage.picks),
-      // The tab is there once the ranker has enough to go on.
-      available: () => library.ranking != null,
-    ),
-    Command(
       title: 'Blogs',
-      keys: const Keystroke.ctrl(LogicalKeyboardKey.digit3),
+      keys: const Keystroke.ctrl(LogicalKeyboardKey.digit2),
       run: () => app.show(LarderPage.blogs),
     ),
     Command(
       title: 'Continue',
-      keys: const Keystroke.ctrl(LogicalKeyboardKey.digit4),
+      keys: const Keystroke.ctrl(LogicalKeyboardKey.digit3),
       run: () => app.show(LarderPage.continuing),
     ),
     Command(
@@ -115,7 +108,26 @@ List<Command> buildCommands(AppState app) {
       run: () => openInBrowser(app.reading!.url!),
       available: () => app.reading?.url != null,
     ),
-    Command(title: 'Close this post', run: app.closePost, available: reading),
+    Command(
+      title: 'Close this post',
+      keys: const Keystroke.ctrl(LogicalKeyboardKey.keyW),
+      run: app.closePost,
+      available: reading,
+    ),
+
+    // --- tabs ---
+    Command(
+      title: 'Next tab',
+      keys: const Keystroke.ctrl(LogicalKeyboardKey.tab),
+      run: () => app.stepTabs(1),
+      available: () => app.tabs.isNotEmpty,
+    ),
+    Command(
+      title: 'Previous tab',
+      keys: const Keystroke.ctrl(LogicalKeyboardKey.tab, shift: true),
+      run: () => app.stepTabs(-1),
+      available: () => app.tabs.isNotEmpty,
+    ),
 
     // --- blogs ---
     Command(

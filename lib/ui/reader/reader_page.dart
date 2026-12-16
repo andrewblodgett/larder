@@ -23,15 +23,18 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import '../../core/appearance.dart';
 import '../../core/dates.dart';
 import '../../core/document.dart';
 import '../../core/from_html.dart';
+import '../../core/settings.dart';
 import '../../core/store.dart';
 import '../../platform/picture_cache.dart';
 import '../../platform/places.dart';
 import '../app_state.dart';
 import '../column.dart';
 import '../look.dart';
+import '../typography.dart';
 import '../widgets.dart';
 import 'blocks.dart';
 import 'picture.dart';
@@ -97,6 +100,14 @@ class _ReaderPageState extends State<ReaderPage> {
   /// Your rating, shown at the end of the post.
   double? _stars;
 
+  /// Watches for enough reading to count the post as read, when that is the
+  /// setting (Behaviour.markRead).
+  Timer? _readTimer;
+
+  /// Each footnote's place in the notes at the end, when footnotes are set
+  /// there rather than in a popover.
+  final _noteKeys = <String, GlobalKey>{};
+
   Store get _store => widget.app.library.store;
   Uri get _postUrl => widget.post.url ?? Uri.parse('https://localhost/');
 
@@ -106,7 +117,16 @@ class _ReaderPageState extends State<ReaderPage> {
     _focus.requestFocus();
     _session = ReadingSession(_store, widget.post.id)..onTick = _tick;
     _stars = _store.rating(widget.post.id);
+    if (widget.app.settings.behaviour.markRead == MarkRead.afterReading && !widget.post.read) {
+      _readTimer = Timer.periodic(const Duration(seconds: 1), (_) => _checkRead());
+    }
     _load();
+  }
+
+  void _checkRead() {
+    if (_session.activeSoFar < readingBeforeRead) return;
+    _readTimer?.cancel();
+    widget.app.library.markRead(widget.post);
   }
 
   Future<void> _load() async {
@@ -158,6 +178,7 @@ class _ReaderPageState extends State<ReaderPage> {
   @override
   void dispose() {
     _saveTimer?.cancel();
+    _readTimer?.cancel();
     _writePosition();
     _session.end();
     // After the session's last save, so the fit and Continue see this reading.
@@ -296,7 +317,8 @@ class _ReaderPageState extends State<ReaderPage> {
         return;
       }
     }
-    final other = _store.postAt(link.url);
+    final inLarder = widget.app.settings.behaviour.linksToPosts == LinksToPosts.larder;
+    final other = inLarder ? _store.postAt(link.url) : null;
     if (other != null && other.id != widget.post.id) {
       widget.app.openPost(other);
       return;
@@ -305,6 +327,11 @@ class _ReaderPageState extends State<ReaderPage> {
   }
 
   void _showNote(FootnoteRef ref, Rect anchor, {required bool pin}) {
+    if (Look.of(context).appearance.footnotes == Footnotes.atEnd) {
+      // Set at the end: a click goes there, pointing does nothing.
+      if (pin) _scrollToNote(ref.id);
+      return;
+    }
     _noteTimer?.cancel();
     final open = _note;
     // Clicking the reference of a pinned footnote closes it.
@@ -314,6 +341,18 @@ class _ReaderPageState extends State<ReaderPage> {
     }
     if (!pin && open != null && open.pinned) return; // a pinned one stays
     setState(() => _note = _OpenNote(ref, anchor, pinned: pin));
+  }
+
+  void _scrollToNote(String id) {
+    final context = _noteKeys[id]?.currentContext;
+    if (context == null) return;
+    _letGo();
+    Scrollable.ensureVisible(
+      context,
+      alignment: 0.2,
+      duration: const Duration(milliseconds: 280),
+      curve: Curves.easeOutCubic,
+    );
   }
 
   void _leaveNote() {
@@ -506,6 +545,8 @@ class _ReaderPageState extends State<ReaderPage> {
                       key: _blockKeys[i],
                       child: BlockView(document.blocks[i], last: i == document.blocks.length - 1),
                     ),
+                  if (look.appearance.footnotes == Footnotes.atEnd && document.footnotes.isNotEmpty)
+                    _notes(look, document),
                   if (_fetching)
                     _endNote(look, 'Fetching the rest of this post from its site…')
                   else if (_paywalled)
@@ -523,6 +564,46 @@ class _ReaderPageState extends State<ReaderPage> {
                 ],
               ),
             ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// The footnotes after the text, each with its number, when they are set
+  /// there (Appearance.footnotes).
+  Widget _notes(Look look, Document document) {
+    final body = look.type.body;
+    final small = body.copyWith(fontSize: body.fontSize! * 0.86);
+    // A Builder, for a context under the page's ReaderScope.
+    return Builder(
+      builder: (context) => ReaderScope.within(
+        context,
+        body: small,
+        inFootnote: true,
+        child: Padding(
+          padding: const EdgeInsets.only(top: 40),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const CapsText('Notes'),
+              const SizedBox(height: 12),
+              for (final note in document.footnotes.values)
+                Padding(
+                  key: _noteKeys.putIfAbsent(note.id, GlobalKey.new),
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SizedBox(
+                        width: 28,
+                        child: Text(note.label, style: small.copyWith(color: look.colors.detail)),
+                      ),
+                      Expanded(child: BlockList(note.blocks)),
+                    ],
+                  ),
+                ),
+            ],
           ),
         ),
       ),

@@ -11,8 +11,8 @@
 ///
 /// σ², σ_b² and α are chosen from short grids by the marginal likelihood (the
 /// evidence), as the read time model's are, so there is nothing to tune by
-/// hand. The posterior gives every prediction a variance, which Picks uses to
-/// explore.
+/// hand. The posterior gives every prediction a variance, which Home's order
+/// uses to explore.
 library;
 
 import 'dart:convert';
@@ -24,7 +24,7 @@ import 'linear_algebra.dart';
 import 'value.dart';
 
 /// Posts with a value, and of those opened, before the ranker is used. Until
-/// then Home is newest first and Picks is hidden.
+/// then Home is newest first.
 const minimumValues = 50, minimumOpened = 10;
 
 /// The most recent stretch of posts held out to check a fit before using it.
@@ -155,7 +155,7 @@ class Ranker {
   }
 
   /// One draw of the weights from the posterior, to score posts with for one
-  /// visit to Picks (Thompson sampling).
+  /// take of Home's order (Thompson sampling).
   Vector sampleWeights(math.Random random) {
     final noise = [for (var i = 0; i < _weights.length; i++) _standardNormal(random)];
     final offset = _precision.solveUpper(noise);

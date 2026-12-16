@@ -1,10 +1,8 @@
-/// Home: every blog you follow, each with its newest few posts (PLAN.md §4).
-///
-/// Blogs are in Home's order (see core/home.dart): pinned first, then by the
-/// ranker's score (by when they last posted, until it has enough to go on),
-/// held still while you look. Quiet blogs are not here, except for a post the
-/// ranker expects you to like a lot.
-/// Clicking a post reads it; clicking a blog's name opens its page.
+/// Home: one list of unread posts from every blog you follow, the one you
+/// are most likely to want first (see core/home.dart). Before the ranker has
+/// enough to go on, newest first. Each post says which blog it is from;
+/// clicking it reads it. A post you have opened stays where it is, dimmed,
+/// until the order is taken again.
 ///
 /// It also notes which rows you have seen, and in which place (an
 /// "impression"), so the ranker can tell a post you passed over from one you
@@ -15,11 +13,10 @@ import 'package:flutter/widgets.dart';
 
 import '../core/store.dart';
 import 'app_state.dart';
+import 'blogs_page.dart' show EmptyPage;
 import 'column.dart';
 import 'look.dart';
 import 'post_row.dart';
-import 'typography.dart';
-import 'widgets.dart';
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key, required this.app});
@@ -89,12 +86,12 @@ class _HomePageState extends State<HomePage> {
     builder: (context, _) {
       final library = app.library;
       if (library.blogs.isEmpty) return EmptyPage(app: app);
-      final shown = [
-        for (final blog in library.home)
-          if (library.homePostsOf(blog) case final posts when posts.isNotEmpty) (blog, posts),
+      final paywalled = app.settings.lists.paywalled;
+      _rows = [
+        for (final post in library.home)
+          if (paywalled || !post.paywalled) post,
       ];
-      if (shown.isEmpty) return const _NothingOnHome();
-      _rows = [for (final (_, posts) in shown) ...posts];
+      if (_rows.isEmpty) return const _NothingOnHome();
       final onPage = {for (final post in _rows) post.id};
       _rowKeys.removeWhere((id, _) => !onPage.contains(id));
       // Look once this layout is on screen.
@@ -110,14 +107,14 @@ class _HomePageState extends State<HomePage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                for (final (blog, posts) in shown)
-                  _BlogGroup(
-                    blog: blog,
-                    posts: posts,
-                    rowKey: (post) => _rowKeys.putIfAbsent(post.id, GlobalKey.new),
-                    onOpenBlog: () => app.openBlog(blog.id),
-                    onOpenPost: app.openPost,
-                    minutes: library.readTime.minutes,
+                for (final post in _rows)
+                  PostRow(
+                    key: _rowKeys.putIfAbsent(post.id, GlobalKey.new),
+                    post: post,
+                    from: post.blogTitle,
+                    minutes: library.readTime.minutes(post),
+                    onOpen: () => app.openPost(post),
+                    onOpenBehind: () => app.openPost(post, inBackground: true),
                   ),
               ],
             ),
@@ -128,60 +125,7 @@ class _HomePageState extends State<HomePage> {
   );
 }
 
-/// One blog on Home: its name, then its newest posts.
-class _BlogGroup extends StatelessWidget {
-  const _BlogGroup({
-    required this.blog,
-    required this.posts,
-    required this.rowKey,
-    required this.onOpenBlog,
-    required this.onOpenPost,
-    required this.minutes,
-  });
-
-  final Blog blog;
-  final List<Post> posts;
-
-  /// The key for a post's row, by which Home finds it on screen.
-  final Key Function(Post) rowKey;
-  final VoidCallback onOpenBlog;
-  final ValueChanged<Post> onOpenPost;
-
-  /// The read time estimate of a post, in minutes.
-  final int Function(Post) minutes;
-
-  @override
-  Widget build(BuildContext context) {
-    final look = Look.of(context);
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 30),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Clickable(
-            onTap: onOpenBlog,
-            builder: (context, hovered, focused) => CapsText(
-              blog.title,
-              style: look.type.caps.copyWith(
-                color: hovered || focused ? look.colors.ink : look.colors.detail,
-              ),
-            ),
-          ),
-          const SizedBox(height: 4),
-          for (final post in posts)
-            PostRow(
-              key: rowKey(post),
-              post: post,
-              minutes: minutes(post),
-              onOpen: () => onOpenPost(post),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-/// Home when every blog is Quiet or has not posted yet.
+/// Home with nothing unread from the last two months.
 class _NothingOnHome extends StatelessWidget {
   const _NothingOnHome();
 
@@ -190,32 +134,8 @@ class _NothingOnHome extends StatelessWidget {
     final look = Look.of(context);
     return Center(
       child: Text(
-        'Nothing to show here yet. Every blog is on the Blogs page.',
+        'Nothing unread from the last two months. Every blog is on the Blogs page.',
         style: look.type.caption,
-      ),
-    );
-  }
-}
-
-/// What a library with no blogs in it shows: how to add one.
-class EmptyPage extends StatelessWidget {
-  const EmptyPage({super.key, required this.app});
-
-  final AppState app;
-
-  @override
-  Widget build(BuildContext context) {
-    final look = Look.of(context);
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text('Larder', style: look.type.display),
-          const SizedBox(height: 12),
-          Text('Nothing here yet.', style: look.type.caption),
-          const SizedBox(height: 24),
-          TextLink('Subscribe to a blog   Ctrl+L', onTap: app.openSubscribe),
-        ],
       ),
     );
   }

@@ -1,5 +1,5 @@
-// Moving between pages: tabs, a blog's page over a tab, a post over either,
-// and Esc stepping back one layer at a time.
+// Moving between pages: page tabs, a blog's page over a page, posts open in
+// tabs over either, and Esc stepping back one layer at a time.
 
 import 'dart:io';
 
@@ -13,6 +13,7 @@ import 'package:larder/platform/picture_cache.dart';
 import 'package:larder/platform/window.dart';
 import 'package:larder/ui/app_state.dart';
 import 'package:larder/ui/library.dart';
+import 'package:larder/ui/tab_session.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -125,9 +126,8 @@ void main() {
       expect(labels.toSet(), hasLength(labels.length));
     });
 
-    test('the post commands are offered only while reading, Picks only once ranked', () {
+    test('the post commands are offered only while reading', () {
       expect(available(), isNot(contains('Close this post')));
-      expect(available(), isNot(contains('Picks')));
       app.openPost(thePost());
       expect(available(), containsAll(['Close this post', 'Open this post in the browser']));
     });
@@ -169,5 +169,170 @@ void main() {
     final backup = Store.open(copy);
     addTearDown(backup.close);
     expect(backup.blogs().single.title, 'Alice');
+  });
+
+  group('post tabs', () {
+    late List<Post> posts;
+
+    setUp(() {
+      final bob = app.library.store.addBlog(
+        Uri.parse('https://bob.example/feed'),
+        ParsedFeed(
+          title: 'Bob',
+          siteUrl: null,
+          posts: [
+            for (final n in [1, 2, 3])
+              ParsedPost(
+                guid: 'b$n',
+                title: 'Post $n',
+                url: Uri.parse('https://bob.example/$n'),
+                published: DateTime.utc(2026, 12, n),
+                html: '<p>Number $n.</p>',
+              ),
+          ],
+        ),
+      );
+      posts = app.library.store.postsOf(bob)..sort((a, b) => a.title.compareTo(b.title));
+    });
+
+    List<String> titles() => [for (final post in app.tabs) post.title];
+
+    test('opening an open post switches to its tab instead of opening another', () {
+      app.openPost(posts[0]);
+      app.openPost(posts[1]);
+      app.openPost(posts[0]);
+      expect(titles(), ['Post 1', 'Post 2']);
+      expect(app.reading?.id, posts[0].id);
+    });
+
+    test('a new tab opens just after the one showing', () {
+      app.openPost(posts[0]);
+      app.openPost(posts[1]);
+      app.openPost(posts[0]);
+      app.openPost(posts[2]);
+      expect(titles(), ['Post 1', 'Post 3', 'Post 2']);
+    });
+
+    test('closing the tab showing shows its right neighbour, else its left, else the page', () {
+      for (final post in posts) {
+        app.openPost(post);
+      }
+      app.openPost(posts[1]);
+      app.closePost();
+      expect(app.reading?.id, posts[2].id);
+      app.closePost();
+      expect(app.reading?.id, posts[0].id);
+      app.closePost();
+      expect(app.reading, isNull);
+      expect(app.page, LarderPage.home);
+    });
+
+    test('closing a tab behind leaves the one showing alone', () {
+      app.openPost(posts[0]);
+      app.openPost(posts[1]);
+      app.closeTab(posts[0]);
+      expect(app.reading?.id, posts[1].id);
+      expect(titles(), ['Post 2']);
+    });
+
+    test('a page shows over the tabs without closing them', () {
+      app.openPost(posts[0]);
+      app.show(LarderPage.blogs);
+      expect(app.reading, isNull);
+      expect(titles(), ['Post 1']);
+    });
+
+    test('Ctrl+Tab steps through the page and the tabs, wrapping around', () {
+      app.openPost(posts[0]);
+      app.openPost(posts[1]);
+      app.stepTabs(1);
+      expect(app.reading, isNull);
+      app.stepTabs(1);
+      expect(app.reading?.id, posts[0].id);
+      app.stepTabs(-1);
+      expect(app.reading, isNull);
+    });
+
+    test('a tab opened behind counts as opened only once it is shown', () {
+      app.openPost(posts[0], inBackground: true);
+      expect(app.reading, isNull);
+      expect(titles(), ['Post 1']);
+      bool read() => app.library.store.postsWithIds([posts[0].id]).single.read;
+      expect(read(), isFalse);
+      app.openPost(posts[0]);
+      expect(read(), isTrue);
+    });
+
+    test('the tabs are saved and come back, without counting as opened again', () async {
+      final folder = Directory.systemTemp.createTempSync('larder_session');
+      addTearDown(() => folder.deleteSync(recursive: true));
+      final file = File('${folder.path}/session.json');
+      AppState withFile() => AppState(
+        library: app.library,
+        window: AppWindow(),
+        pictures: PictureCache(pictures.path),
+        sessionFile: file,
+      );
+      final before = withFile();
+      before.openPost(posts[0]);
+      before.openPost(posts[1], inBackground: true);
+      await before.tabsSaved;
+      final saved = TabSession.fromJsonText(file.readAsStringSync());
+      expect(saved.open, [posts[0].id, posts[1].id]);
+      expect(saved.active, posts[0].id);
+      expect(saved.notLookedAt, [posts[1].id]);
+
+      final after = withFile()..restoreTabs();
+      expect([for (final post in after.tabs) post.id], [posts[0].id, posts[1].id]);
+      expect(after.reading?.id, posts[0].id);
+      after.openPost(posts[1]);
+      expect(app.library.store.postsWithIds([posts[1].id]).single.read, isTrue);
+    });
+
+    test('with "read means read for 10 seconds", opening alone leaves a post unread', () async {
+      await app.changeSettings(
+        const Settings(behaviour: Behaviour(markRead: MarkRead.afterReading)),
+      );
+      app.openPost(posts[0]);
+      expect(app.library.store.postsWithIds([posts[0].id]).single.read, isFalse);
+      app.library.markRead(posts[0]);
+      expect(app.library.store.postsWithIds([posts[0].id]).single.read, isTrue);
+    });
+
+    test('a top bar set to stay never fades', () async {
+      await app.changeSettings(const Settings(behaviour: Behaviour(fadeTopBar: false)));
+      app.openPost(posts[0]);
+      app.hideChrome();
+      expect(app.chromeHidden, isFalse);
+    });
+
+    test('set to start with no tabs, the saved ones are left closed', () async {
+      final folder = Directory.systemTemp.createTempSync('larder_session');
+      addTearDown(() => folder.deleteSync(recursive: true));
+      final file = File('${folder.path}/session.json')
+        ..writeAsStringSync(TabSession(open: [posts[0].id], active: posts[0].id).toJsonText());
+      final fresh = AppState(
+        library: app.library,
+        window: AppWindow(),
+        pictures: PictureCache(pictures.path),
+        settings: const Settings(behaviour: Behaviour(reopenTabs: false)),
+        sessionFile: file,
+      )..restoreTabs();
+      expect(fresh.tabs, isEmpty);
+    });
+
+    test("unsubscribing closes the blog's tabs, its posts going with it", () {
+      app.openPost(thePost());
+      app.openPost(posts[0]);
+      app.unsubscribe(posts[0].blogId);
+      expect([for (final post in app.tabs) post.id], [thePost().id]);
+      expect(app.reading?.id, thePost().id);
+    });
+
+    test('a damaged session file means no tabs', () {
+      expect(TabSession.fromJsonText('{not json').open, isEmpty);
+      expect(TabSession.fromJsonText('[1, 2]').open, isEmpty);
+      expect(TabSession.fromJsonText('{"open": [1, "x", 3]}').open, [1, 3]);
+    });
   });
 }

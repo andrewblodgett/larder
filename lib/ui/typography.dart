@@ -1,8 +1,8 @@
 /// Every text style in the app comes from here, so sizes form one scale and
 /// nothing drifts. Same scale as the journal: steps of 1.25 from the interface
-/// size, 15 px.
+/// size (a setting, 16 px unless changed):
 ///
-///     caption 12   label 15   lead 18.75   heading 23.4   display 36.6
+///     caption 12.8   label 16   title 20   heading 25   display 39
 ///
 /// Hierarchy comes from size, italics, spaced capitals and the theme's three
 /// inks (ink, detail, faint), never from bold.
@@ -16,35 +16,37 @@ import '../core/appearance.dart';
 import 'look.dart';
 import 'themes.dart';
 
-const interfaceSize = 15.0;
 const scaleRatio = 1.25;
-
-/// The size [steps] steps up (or down, if negative) the scale from 15 px.
-double scaleStep(int steps) => interfaceSize * math.pow(scaleRatio, steps);
 
 class TypeScale {
   TypeScale(Appearance appearance, ThemeColors colors)
+    : this._(appearance, colors, (steps) {
+        return appearance.interfaceSize * math.pow(scaleRatio, steps);
+      });
+
+  TypeScale._(Appearance appearance, ThemeColors colors, double Function(int) step)
     : body = _style(
         appearance.textFont,
         appearance.textSize,
         colors.ink,
         height: appearance.lineHeight,
+        letterSpacing: appearance.letterSpacing * appearance.textSize,
       ),
-      display = _style(appearance.textFont, scaleStep(4), colors.ink, height: 1.15),
-      heading = _style(appearance.textFont, scaleStep(2), colors.ink, height: 1.25),
-      title = _style(appearance.textFont, scaleStep(1), colors.ink, height: 1.3),
-      label = _style(appearance.interfaceFont, scaleStep(0), colors.ink, height: 1.3),
-      caption = _style(appearance.interfaceFont, scaleStep(-1), colors.detail, height: 1.3),
+      display = _style(appearance.textFont, step(4), colors.ink, height: 1.15),
+      heading = _style(appearance.textFont, step(2), colors.ink, height: 1.25),
+      title = _style(appearance.textFont, step(1), colors.ink, height: 1.3),
+      label = _style(appearance.interfaceFont, step(0), colors.ink, height: 1.3),
+      caption = _style(appearance.interfaceFont, step(-1), colors.detail, height: 1.3),
       caps = _style(
         appearance.interfaceFont,
-        scaleStep(-1),
+        step(-1),
         colors.detail,
         height: 1.3,
         letterSpacing: 1.1,
       ),
       figureSmall = _style(
         appearance.figuresFont,
-        scaleStep(-1),
+        step(-1),
         colors.detail,
         height: 1.3,
       ).copyWith(fontFeatures: const [FontFeature.tabularFigures()]);
@@ -82,9 +84,9 @@ class TypeScale {
   }) => TextStyle(
     // No family: the desktop's own font.
     fontFamily: family == systemFont ? null : family,
-    // Characters beyond basic Latin (Polish, Czech, Turkish…) live in a
-    // separate "Ext" family, so each font file stays small.
-    fontFamilyFallback: family == systemFont ? null : ['$family Ext'],
+    // Characters beyond basic Latin (Polish, Czech, Turkish…) may live in a
+    // separate "Ext" family, so the common file stays small.
+    fontFamilyFallback: [?latinExtOf(family)],
     fontSize: size,
     height: height,
     letterSpacing: letterSpacing,

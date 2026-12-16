@@ -38,7 +38,8 @@ Future<void> main(List<String> arguments) async {
         ? Settings.fromJsonText(settingsFile.readAsStringSync())
         : const Settings(),
     settingsFile: settingsFile,
-  );
+    sessionFile: File('${dataFolder()}/session.json'),
+  )..restoreTabs();
   ready.window.onCloseRequested = ready.quit;
   runApp(LarderApp(app: ready));
   await ready.start();

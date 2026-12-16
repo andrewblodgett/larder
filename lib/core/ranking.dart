@@ -1,11 +1,12 @@
 /// The ranker put to use (PLAN.md §5): one fit of everything learned from
-/// what you do, and what the pages ask of it. Home's blog scores, the posts
-/// from Quiet blogs good enough to show anyway, and Picks.
+/// what you do, and what the pages ask of it: Home's order, with the posts
+/// from Quiet blogs good enough to show anyway, and the blog pages' notes.
 library;
 
 import 'dart:math' as math;
 
 import 'features.dart';
+import 'home.dart';
 import 'ranker.dart';
 import 'read_time.dart';
 import 'store.dart';
@@ -14,12 +15,6 @@ import 'value.dart';
 /// A post from a Quiet blog comes through to Home if it is predicted at least
 /// this many stars.
 const quietBar = 4.0;
-
-/// How many posts Picks shows, and at most how many from one blog.
-const picksCount = 12, picksPerBlog = 2;
-
-/// How far back Picks looks for unread posts.
-const picksSpan = Duration(days: 30);
 
 class Ranking {
   Ranking(this.ranker, this.homeTau, this.report, this.predictions);
@@ -72,8 +67,6 @@ class Ranking {
       predictions.putIfAbsent(post.id, () => ranker.predict(post));
 
   /// A post's claim on Home's order: its predicted value, fading with age.
-  double claim(Prediction prediction, Duration age) => _claim(prediction.mean, age, homeTau);
-
   static double _claim(double value, Duration age, Duration tau) =>
       value.clamp(0.01, 1.0) * math.exp(-math.max(0, age.inMinutes) / tau.inMinutes);
 
@@ -121,54 +114,26 @@ class Ranking {
     return best;
   }
 
-  /// Each blog's score for Home: the strongest claim among its unread
-  /// [latest] posts, so a blog rises with one good new post, not by posting a
-  /// lot. A blog with nothing unread scores 0.
-  Map<int, double> blogScores(
-    Map<int, List<Post>> latest,
-    Map<int, PostFacts> facts, {
-    required DateTime now,
-  }) => {
-    for (final MapEntry(key: blog, value: posts) in latest.entries)
-      blog: posts
-          .where((post) => !post.read && facts.containsKey(post.id))
-          .map((post) => claim(predict(facts[post.id]!), now.difference(post.published)))
-          .fold(0.0, math.max),
-  };
-
-  /// Unread posts from Quiet blogs predicted at least [quietBar] stars.
-  Set<int> throughQuiet(List<Blog> blogs, Map<int, List<Post>> latest, Map<int, PostFacts> facts) {
-    final bar = starsToValue(quietBar);
-    return {
-      for (final blog in blogs)
-        if (blog.level == Level.quiet)
-          for (final post in latest[blog.id] ?? const <Post>[])
-            if (!post.read && facts[post.id] != null && predict(facts[post.id]!).mean >= bar)
-              post.id,
-    };
-  }
-
-  /// Picks: the best unread posts of [candidates] under one draw from the
-  /// posterior, so posts the ranker is unsure of get their turn (Thompson
-  /// sampling), at most [picksPerBlog] from a blog. Only posts drawn above
-  /// an average post: with few candidates Picks is short rather than padded
-  /// with posts you would pass over.
-  List<int> picks(List<PostFacts> candidates, math.Random random) {
+  /// Home's candidates: each of [posts] (unread) with its claim under one
+  /// draw from the posterior, so posts the ranker is unsure of get their
+  /// turn rather than the same ones leading every time (Thompson sampling),
+  /// faded by its age in [ages]. A post can come through from a Quiet blog
+  /// if its expected value, not the draw, reaches [quietBar].
+  List<HomeCandidate> homeCandidates(
+    List<PostFacts> posts,
+    Map<int, Duration> ages,
+    math.Random random,
+  ) {
     final weights = ranker.sampleWeights(random);
-    final scored = [
-      for (final post in candidates)
-        if (ranker.scoreWith(weights, post) case final score when score > ranker.average)
-          (post: post, score: score),
-    ]..sort((a, b) => b.score.compareTo(a.score));
-    final perBlog = <int, int>{};
-    final picked = <int>[];
-    for (final (:post, score: _) in scored) {
-      if (picked.length == picksCount) break;
-      final count = perBlog[post.blogId] ?? 0;
-      if (count == picksPerBlog) continue;
-      perBlog[post.blogId] = count + 1;
-      picked.add(post.id);
-    }
-    return picked;
+    final bar = starsToValue(quietBar);
+    return [
+      for (final post in posts)
+        HomeCandidate(
+          id: post.id,
+          blogId: post.blogId,
+          claim: _claim(ranker.scoreWith(weights, post), ages[post.id] ?? Duration.zero, homeTau),
+          passesQuietBar: predict(post).mean >= bar,
+        ),
+    ];
   }
 }

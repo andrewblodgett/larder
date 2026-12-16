@@ -12,7 +12,6 @@ import 'continue_page.dart';
 import 'home_page.dart';
 import 'look.dart';
 import 'palette_sheet.dart';
-import 'picks_page.dart';
 import 'reader/reader_page.dart';
 import 'search_sheet.dart';
 import 'settings_page.dart';
@@ -35,7 +34,11 @@ class LarderApp extends StatelessWidget {
       // The window for frosted glass, the app for settings.
       listenable: Listenable.merge([app.window, app]),
       builder: (context, _) {
-        final look = Look(app.appearance, frosted: app.window.frosted);
+        final look = Look(
+          app.appearance,
+          frosted: app.window.frosted,
+          desktopDark: MediaQuery.platformBrightnessOf(context) == Brightness.dark,
+        );
         return LookScope(
           look: look,
           child: DefaultTextStyle(
@@ -82,7 +85,6 @@ class _Content extends StatelessWidget {
                 covered: app.blogPage != null || app.reading != null,
                 child: switch (app.page) {
                   LarderPage.home => HomePage(key: const ValueKey('home'), app: app),
-                  LarderPage.picks => PicksPage(key: const ValueKey('picks'), app: app),
                   LarderPage.blogs => BlogsPage(key: const ValueKey('blogs'), app: app),
                   LarderPage.continuing => ContinuePage(key: const ValueKey('continue'), app: app),
                   LarderPage.settings => SettingsPage(key: const ValueKey('settings'), app: app),

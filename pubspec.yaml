@@ -23,27 +23,128 @@ dev_dependencies:
 
 flutter:
   uses-material-design: false
+  # Fonts split in two (basic Latin, and an "Ext" family for the rest) are
+  # subsets; the others are the projects' own files, whole. See README, Fonts.
   fonts:
     - family: Literata
       fonts:
         - asset: assets/fonts/literata-latin-normal.ttf
         - asset: assets/fonts/literata-latin-italic.ttf
           style: italic
+        - asset: assets/fonts/literata-latin-bold.ttf
+          weight: 700
     - family: Literata Ext
       fonts:
         - asset: assets/fonts/literata-latin-ext-normal.ttf
         - asset: assets/fonts/literata-latin-ext-italic.ttf
           style: italic
+        - asset: assets/fonts/literata-latin-ext-bold.ttf
+          weight: 700
     - family: Newsreader
       fonts:
         - asset: assets/fonts/newsreader-latin-normal.ttf
         - asset: assets/fonts/newsreader-latin-italic.ttf
           style: italic
+        - asset: assets/fonts/newsreader-latin-bold.ttf
+          weight: 700
     - family: Newsreader Ext
       fonts:
         - asset: assets/fonts/newsreader-latin-ext-normal.ttf
         - asset: assets/fonts/newsreader-latin-ext-italic.ttf
           style: italic
+        - asset: assets/fonts/newsreader-latin-ext-bold.ttf
+          weight: 700
+    - family: Crimson Pro
+      fonts:
+        - asset: assets/fonts/crimson-pro-latin-normal.ttf
+        - asset: assets/fonts/crimson-pro-latin-italic.ttf
+          style: italic
+        - asset: assets/fonts/crimson-pro-latin-bold.ttf
+          weight: 700
+    - family: Crimson Pro Ext
+      fonts:
+        - asset: assets/fonts/crimson-pro-latin-ext-normal.ttf
+        - asset: assets/fonts/crimson-pro-latin-ext-italic.ttf
+          style: italic
+        - asset: assets/fonts/crimson-pro-latin-ext-bold.ttf
+          weight: 700
+    - family: EB Garamond
+      fonts:
+        - asset: assets/fonts/eb-garamond-latin-normal.ttf
+        - asset: assets/fonts/eb-garamond-latin-italic.ttf
+          style: italic
+        - asset: assets/fonts/eb-garamond-latin-bold.ttf
+          weight: 700
+    - family: EB Garamond Ext
+      fonts:
+        - asset: assets/fonts/eb-garamond-latin-ext-normal.ttf
+        - asset: assets/fonts/eb-garamond-latin-ext-italic.ttf
+          style: italic
+        - asset: assets/fonts/eb-garamond-latin-ext-bold.ttf
+          weight: 700
+    - family: Inter
+      fonts:
+        - asset: assets/fonts/inter-latin-normal.ttf
+        - asset: assets/fonts/inter-latin-italic.ttf
+          style: italic
+        - asset: assets/fonts/inter-latin-bold.ttf
+          weight: 700
+    - family: Inter Ext
+      fonts:
+        - asset: assets/fonts/inter-latin-ext-normal.ttf
+        - asset: assets/fonts/inter-latin-ext-italic.ttf
+          style: italic
+        - asset: assets/fonts/inter-latin-ext-bold.ttf
+          weight: 700
+    - family: Atkinson Hyperlegible
+      fonts:
+        - asset: assets/fonts/atkinson-hyperlegible-latin-normal.ttf
+        - asset: assets/fonts/atkinson-hyperlegible-latin-italic.ttf
+          style: italic
+        - asset: assets/fonts/atkinson-hyperlegible-latin-bold.ttf
+          weight: 700
+    - family: Atkinson Hyperlegible Ext
+      fonts:
+        - asset: assets/fonts/atkinson-hyperlegible-latin-ext-normal.ttf
+        - asset: assets/fonts/atkinson-hyperlegible-latin-ext-italic.ttf
+          style: italic
+        - asset: assets/fonts/atkinson-hyperlegible-latin-ext-bold.ttf
+          weight: 700
+    - family: Source Serif 4
+      fonts:
+        - asset: assets/fonts/source-serif-4-normal.ttf
+        - asset: assets/fonts/source-serif-4-italic.ttf
+          style: italic
+        - asset: assets/fonts/source-serif-4-bold.ttf
+          weight: 700
+    - family: Charis SIL
+      fonts:
+        - asset: assets/fonts/charis-sil-normal.ttf
+        - asset: assets/fonts/charis-sil-italic.ttf
+          style: italic
+        - asset: assets/fonts/charis-sil-bold.ttf
+          weight: 700
+    - family: Libre Baskerville
+      fonts:
+        - asset: assets/fonts/libre-baskerville-normal.ttf
+        - asset: assets/fonts/libre-baskerville-italic.ttf
+          style: italic
+        - asset: assets/fonts/libre-baskerville-bold.ttf
+          weight: 700
+    - family: IBM Plex Sans
+      fonts:
+        - asset: assets/fonts/ibm-plex-sans-normal.ttf
+        - asset: assets/fonts/ibm-plex-sans-italic.ttf
+          style: italic
+        - asset: assets/fonts/ibm-plex-sans-bold.ttf
+          weight: 700
+    - family: Source Sans 3
+      fonts:
+        - asset: assets/fonts/source-sans-3-normal.ttf
+        - asset: assets/fonts/source-sans-3-italic.ttf
+          style: italic
+        - asset: assets/fonts/source-sans-3-bold.ttf
+          weight: 700
     - family: Monaspace Xenon
       fonts:
         - asset: assets/fonts/monaspace-xenon-latin-normal.ttf

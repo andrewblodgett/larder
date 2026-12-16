@@ -131,11 +131,16 @@ void main() {
       expect(store.latestPosts().containsKey(empty), isFalse);
     });
 
-    test('a post is read once opened, everywhere it shows', () {
+    test('a post is read once it has been marked read, everywhere it shows', () {
       final first = store.postsOf(alice).last;
       expect(first.read, isFalse);
       store.recordOpen(first.id, at: now);
+      expect(store.post(first.id)!.read, isFalse, reason: 'opening alone is not reading');
+      store
+        ..recordRead(first.id, at: now)
+        ..recordRead(first.id, at: now);
       expect(store.post(first.id)!.read, isTrue);
+      expect(store.unreadSince(DateTime(2000)), isNot(contains(first.id)));
       expect(store.postsOf(alice).where((p) => p.read).map((p) => p.id), [first.id]);
       expect(store.latestPosts()[alice]!.any((p) => p.read), isFalse); // it is not in the 3
     });
@@ -203,15 +208,6 @@ void main() {
     test('only half stars from 0.5 to 5 are ratings', () {
       expect(() => store.setRating(postId, 3.3, at: now), throwsA(isA<SqliteException>()));
       expect(() => store.setRating(postId, 0, at: now), throwsA(isA<SqliteException>()));
-    });
-
-    test('how much of each blog you open', () {
-      store.savePosts(blog, [post('old', published: DateTime.utc(2020))], now: now);
-      store.recordOpen(postId, at: now);
-      expect(store.readingByBlog(now.subtract(const Duration(days: 90)))[blog], (
-        published: 1,
-        opened: 1,
-      ));
     });
 
     test('the newest adopted fit is the one in use', () {
@@ -430,6 +426,7 @@ void main() {
     final path = '${folder.path}/larder.db';
     // A version 1 file: today's, without what version 2 added.
     final v2 = Store.open(path)..addBlog(feedUrl, feed([post('a')]), now: now);
+    v2.recordOpen(v2.postsOf(v2.blogs().single.id).single.id, at: now);
     v2.close();
     final raw = sqlite3.open(path)
       ..execute('DROP TABLE post_text')
@@ -441,6 +438,7 @@ void main() {
       ..execute('ALTER TABLE posts DROP COLUMN counted')
       ..execute('ALTER TABLE posts DROP COLUMN embedded_with')
       ..execute('ALTER TABLE posts DROP COLUMN article')
+      ..execute("DELETE FROM events WHERE kind = 'read'")
       ..userVersion = 1;
     raw.close();
 
@@ -449,6 +447,11 @@ void main() {
     expect(upgraded.unembeddedPosts('m1'), hasLength(1));
     expect(upgraded.savedPosts(), isEmpty);
     expect(upgraded.searchText('post'), hasLength(1), reason: 'the index is filled from the posts');
+    expect(
+      upgraded.postsOf(upgraded.blogs().single.id).single.read,
+      isTrue,
+      reason: 'a post opened before version 6 was read',
+    );
     upgraded.close();
     final check = sqlite3.open(path);
     expect(check.userVersion, schemaVersion);

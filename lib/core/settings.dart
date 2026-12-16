@@ -1,10 +1,12 @@
 /// Everything the settings page changes, saved as settings.json beside the
-/// library: how Larder looks, and how often it checks blogs.
+/// library: how Larder looks ([Appearance]), what lists show ([Lists]), how
+/// it behaves ([Behaviour]), and how often it checks blogs.
 library;
 
 import 'dart:convert';
 
 import 'appearance.dart';
+import 'json_fields.dart';
 
 /// How often Larder can be set to check every blog.
 const checkIntervals = [
@@ -18,6 +20,8 @@ const checkIntervals = [
 class Settings {
   const Settings({
     this.appearance = const Appearance(),
+    this.lists = const Lists(),
+    this.behaviour = const Behaviour(),
     this.checkEvery = const Duration(minutes: 30),
   });
 
@@ -29,27 +33,163 @@ class Settings {
     } on FormatException {
       return const Settings();
     }
-    if (json is! Map<String, Object?>) return const Settings();
-    final appearance = json['appearance'];
-    final minutes = json['checkEveryMinutes'];
-    final every = minutes is int ? Duration(minutes: minutes) : null;
+    final fields = JsonFields(json);
+    const defaults = Settings();
+    final minutes = fields.pick<int?>('checkEveryMinutes', null);
+    final every = minutes == null ? null : Duration(minutes: minutes);
     return Settings(
-      appearance: appearance is Map<String, Object?>
-          ? Appearance.fromJson(appearance)
-          : const Appearance(),
-      checkEvery: checkIntervals.contains(every) ? every! : const Settings().checkEvery,
+      appearance: Appearance.fromJson(fields.section('appearance')),
+      lists: Lists.fromJson(fields.section('lists')),
+      behaviour: Behaviour.fromJson(fields.section('behaviour')),
+      checkEvery: checkIntervals.contains(every) ? every! : defaults.checkEvery,
     );
   }
 
-  String toJsonText() =>
-      const JsonEncoder.withIndent('  ')
-          .convert({'appearance': appearance.toJson(), 'checkEveryMinutes': checkEvery.inMinutes});
+  String toJsonText() => const JsonEncoder.withIndent('  ').convert({
+    'appearance': appearance.toJson(),
+    'lists': lists.toJson(),
+    'behaviour': behaviour.toJson(),
+    'checkEveryMinutes': checkEvery.inMinutes,
+  });
 
   final Appearance appearance;
+  final Lists lists;
+  final Behaviour behaviour;
   final Duration checkEvery;
 
-  Settings copyWith({Appearance? appearance, Duration? checkEvery}) => Settings(
+  Settings copyWith({
+    Appearance? appearance,
+    Lists? lists,
+    Behaviour? behaviour,
+    Duration? checkEvery,
+  }) => Settings(
     appearance: appearance ?? this.appearance,
+    lists: lists ?? this.lists,
+    behaviour: behaviour ?? this.behaviour,
     checkEvery: checkEvery ?? this.checkEvery,
   );
 }
+
+/// How many of each blog's newest posts Blogs shows.
+const postsPerBlogChoices = [1, 2, 3, 5, 8];
+
+/// How far back Home looks for unread posts, in days.
+const homeReachChoices = [14, 30, 60, 180];
+
+/// What the lists of posts show.
+class Lists {
+  const Lists({
+    this.postsPerBlog = 3,
+    this.readOnBlogs = true,
+    this.paywalled = true,
+    this.homeReachDays = 60,
+  });
+
+  factory Lists.fromJson(Object? json) {
+    const defaults = Lists();
+    final fields = JsonFields(json);
+    return Lists(
+      postsPerBlog: fields.pick(
+        'postsPerBlog',
+        defaults.postsPerBlog,
+        postsPerBlogChoices.contains,
+      ),
+      readOnBlogs: fields.pick('readOnBlogs', defaults.readOnBlogs),
+      paywalled: fields.pick('paywalled', defaults.paywalled),
+      homeReachDays: fields.pick(
+        'homeReachDays',
+        defaults.homeReachDays,
+        homeReachChoices.contains,
+      ),
+    );
+  }
+
+  Map<String, Object?> toJson() => {
+    'postsPerBlog': postsPerBlog,
+    'readOnBlogs': readOnBlogs,
+    'paywalled': paywalled,
+    'homeReachDays': homeReachDays,
+  };
+
+  Lists copyWith({int? postsPerBlog, bool? readOnBlogs, bool? paywalled, int? homeReachDays}) =>
+      Lists(
+        postsPerBlog: postsPerBlog ?? this.postsPerBlog,
+        readOnBlogs: readOnBlogs ?? this.readOnBlogs,
+        paywalled: paywalled ?? this.paywalled,
+        homeReachDays: homeReachDays ?? this.homeReachDays,
+      );
+
+  /// How many of each blog's newest posts Blogs shows.
+  final int postsPerBlog;
+
+  /// Whether Blogs shows posts you have read (dimmed) or only unread ones.
+  final bool readOnBlogs;
+
+  /// Whether lists show posts behind a paywall.
+  final bool paywalled;
+
+  /// How far back Home looks for unread posts.
+  final int homeReachDays;
+
+  Duration get homeReach => Duration(days: homeReachDays);
+}
+
+/// When a post counts as read: as it opens, or once you have read some of it.
+enum MarkRead { onOpen, afterReading }
+
+/// Where a link in a post to another post you have opens.
+enum LinksToPosts { larder, browser }
+
+/// How Larder behaves.
+class Behaviour {
+  const Behaviour({
+    this.fadeTopBar = true,
+    this.markRead = MarkRead.onOpen,
+    this.linksToPosts = LinksToPosts.larder,
+    this.reopenTabs = true,
+  });
+
+  factory Behaviour.fromJson(Object? json) {
+    const defaults = Behaviour();
+    final fields = JsonFields(json);
+    return Behaviour(
+      fadeTopBar: fields.pick('fadeTopBar', defaults.fadeTopBar),
+      markRead: fields.choice('markRead', MarkRead.values, defaults.markRead),
+      linksToPosts: fields.choice('linksToPosts', LinksToPosts.values, defaults.linksToPosts),
+      reopenTabs: fields.pick('reopenTabs', defaults.reopenTabs),
+    );
+  }
+
+  Map<String, Object?> toJson() => {
+    'fadeTopBar': fadeTopBar,
+    'markRead': markRead.name,
+    'linksToPosts': linksToPosts.name,
+    'reopenTabs': reopenTabs,
+  };
+
+  Behaviour copyWith({
+    bool? fadeTopBar,
+    MarkRead? markRead,
+    LinksToPosts? linksToPosts,
+    bool? reopenTabs,
+  }) => Behaviour(
+    fadeTopBar: fadeTopBar ?? this.fadeTopBar,
+    markRead: markRead ?? this.markRead,
+    linksToPosts: linksToPosts ?? this.linksToPosts,
+    reopenTabs: reopenTabs ?? this.reopenTabs,
+  );
+
+  /// Whether the top bar fades away while you read (it comes back when the
+  /// mouse moves).
+  final bool fadeTopBar;
+
+  final MarkRead markRead;
+  final LinksToPosts linksToPosts;
+
+  /// Whether the tabs open when Larder closed come back when it starts.
+  final bool reopenTabs;
+}
+
+/// How long you must have read a post, with [MarkRead.afterReading], before
+/// it counts as read.
+const readingBeforeRead = Duration(seconds: 10);

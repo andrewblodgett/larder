@@ -289,7 +289,9 @@ void main() {
     test('a footnote that is a plain paragraph, its label without brackets', () {
       final ref = document.footnoteRefs.single;
       expect(ref.label, '1');
-      expect(textOf(document.footnotes[ref.id]!.blocks), contains('plain paragraph'));
+      final note = textOf(document.footnotes[ref.id]!.blocks);
+      expect(note, contains('plain paragraph'));
+      expect(note, isNot(contains('Target paragraph')), reason: 'only the note, not the post');
     });
 
     test('a link in a footnote to a section named "references" is kept', () {

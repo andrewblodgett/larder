@@ -13,6 +13,53 @@ void main() {
     expect(again.checkEvery, const Duration(hours: 3));
   });
 
+  test('every kind of setting survives, enums by name', () {
+    const settings = Settings(
+      appearance: Appearance(
+        followDesktop: true,
+        lightTheme: 'linen',
+        accent: 'teal',
+        textFont: 'EB Garamond',
+        interfaceFont: 'Inter',
+        interfaceSize: 17,
+        density: Density.roomy,
+        paragraphSpacing: 1.5,
+        letterSpacing: 0.01,
+        headingScale: 1.3,
+        justify: true,
+        widePictures: true,
+        dimPictures: false,
+        footnotes: Footnotes.atEnd,
+      ),
+      lists: Lists(postsPerBlog: 5, readOnBlogs: false, paywalled: false, homeReachDays: 14),
+      behaviour: Behaviour(
+        fadeTopBar: false,
+        markRead: MarkRead.afterReading,
+        linksToPosts: LinksToPosts.browser,
+        reopenTabs: false,
+      ),
+    );
+    final again = Settings.fromJsonText(settings.toJsonText());
+    expect(again.appearance.toJson(), settings.appearance.toJson());
+    expect(again.lists.toJson(), settings.lists.toJson());
+    expect(again.behaviour.toJson(), settings.behaviour.toJson());
+    expect(again.appearance.themeFor(dark: false), 'linen');
+    expect(again.appearance.themeFor(dark: true), const Appearance().darkTheme);
+  });
+
+  test('an older file, without the newer sections, gets their defaults', () {
+    final old = Settings.fromJsonText(
+      '{"appearance": {"theme": "paper"}, "checkEveryMinutes": 60}',
+    );
+    expect(old.appearance.theme, 'paper');
+    expect(old.lists.postsPerBlog, 3);
+    expect(old.behaviour.markRead, MarkRead.onOpen);
+    expect(
+      Settings.fromJsonText('{"behaviour": {"markRead": "someday"}}').behaviour.markRead,
+      MarkRead.onOpen,
+    );
+  });
+
   test('a broken or hand-edited file falls back value by value', () {
     expect(Settings.fromJsonText('not json').checkEvery, const Settings().checkEvery);
     expect(Settings.fromJsonText('[1, 2]').appearance.theme, const Appearance().theme);

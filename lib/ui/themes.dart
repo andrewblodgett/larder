@@ -7,8 +7,9 @@ import 'dart:ui';
 import '../core/themes.dart' as core;
 
 class ThemeColors {
-  ThemeColors(core.Theme theme)
+  ThemeColors(core.Theme theme, {String accent = core.defaultAccent})
     : name = theme.name,
+      accent = _opaque(core.accentOn(theme, accent)),
       ground = _opaque(theme.ground),
       ink = _opaque(theme.ink),
       detail = _opaque(theme.detail),
@@ -19,8 +20,8 @@ class ThemeColors {
       shades = [for (final shade in core.sequentialScale(theme)) _opaque(shade)],
       isDark = theme.isDark;
 
-  factory ThemeColors.named(String name) =>
-      ThemeColors(core.themes[name] ?? core.themes[core.defaultTheme]!);
+  factory ThemeColors.named(String name, {String accent = core.defaultAccent}) =>
+      ThemeColors(core.themes[name] ?? core.themes[core.defaultTheme]!, accent: accent);
 
   final String name;
 
@@ -35,6 +36,9 @@ class ThemeColors {
 
   /// Hints and placeholders.
   final Color faint;
+
+  /// Links, the page showing, the choice made: ink unless an accent is set.
+  final Color accent;
 
   /// Hairlines, borders, and the hover background of buttons.
   final Color rule;

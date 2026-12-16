@@ -5,9 +5,9 @@ endless river of posts: a menu, not an inbox. The design comes from Dynomight's
 "Feed readers have colossal screaming design issues"; [PLAN.md](PLAN.md) has the
 whole plan, and where things stand.
 
-You subscribe to blogs, see each one's newest posts on Home, and read them in
-Larder itself, with pictures, footnotes, tables and math. As you read, Larder
-learns what you like and puts it first.
+You subscribe to blogs, see the posts Larder expects you to like most first on
+Home, and read them in Larder itself, in tabs, with pictures, footnotes, tables
+and math. As you read, Larder learns what you like.
 
 ## Installing
 
@@ -35,12 +35,17 @@ one. What a paywall hides cannot be fetched (the site cuts it off for anyone not
 signed in): such posts are marked "paywalled" in lists, and end with a note and
 a link to the site.
 
-Home shows every blog with its three newest posts. At first the blogs that
-posted most recently come first; once you have read a while, the blogs with an
-unread post Larder expects you to like do, fading with the post's age. The order
-holds still while you look at it: it is set when the app has caught up after
-opening, and again when you come back to Home after an hour. A post you have opened is dimmed slightly and stays where it is. Click a
-blog's name for its page, with every post it has published.
+Home is one list of the posts you have not read from the last two months, the
+ones Larder expects you to like most first, fading with a post's age. Until it
+has enough of your reading to go on, the newest come first. No more than two in
+a row come from one blog. The order holds still while you look at it: it is set
+when the app has caught up after opening, and again when you come back to Home
+after an hour.
+
+Blogs shows every blog you follow with its three newest posts, pinned blogs
+first, then the one that posted last. A post you have read is dimmed slightly
+and stays where it is. Click a blog's name for its page, with every post it has
+published.
 
 Every post shows about how long it will take you to read. The estimate starts
 from an average reading speed and learns yours from the posts you read to the
@@ -58,18 +63,16 @@ From that, and from what each post is about, Larder learns what you like. There
 is nothing to tune: how much your reading counts next to your ratings, and how
 much what a post is about matters, are worked out from your own data, and a new
 fit is checked on the last two weeks' posts before it is used. Once it has about
-fifty posts to go on, a Picks tab appears: a dozen of the best unread posts of
-the last month, at most two from a blog, drawn a little differently each time so
+fifty posts to go on, it orders Home, drawn a little differently each time so
 posts it is unsure of get a turn. A blog's page shows the stars it expects for
 each unread post, and why ("≈ 2½★ · like “Links for October”, which you
 didn't open").
 
 Each blog has a level, set on the Blogs page (point at a blog) or on its page:
-Pinned blogs stay at the top of Home, Quiet ones stay off it (unless a post is
-one Larder expects you to rate four stars or more), and Normal ones go where the
-order puts them. A blog that posts too much can go Quiet instead of
-being unsubscribed. The Blogs page groups blogs by how much of each you have read
-over the last three months.
+Pinned blogs' posts come first on Home, Quiet blogs' posts stay off it (unless
+one is a post Larder expects you to rate four stars or more), and Normal ones go
+where the order puts them. A blog that posts too much can go Quiet instead of
+being unsubscribed.
 
 The Continue tab keeps the posts you stopped partway through, with the minutes
 left, and the posts you saved for later (Ctrl+S, or Save under a post's title),
@@ -77,15 +80,34 @@ which stay until you unsave them.
 
 Ctrl+P searches: blogs by name, posts by the words in them, and, with the
 search model, posts about what you typed even when they use other words.
-Ctrl+Shift+P lists every command with its keys. Settings (top right, or Ctrl+,)
-has the theme, frosted glass, text size, spacing and fonts, how often blogs are
-checked, where your library is, and a backup button.
+Ctrl+Shift+P lists every command with its keys.
+
+Settings (top right, or Ctrl+,) changes most things, each as you click it.
+The defaults are meant to be good as they are.
+
+- **Look:** thirteen themes, or a light and a dark one that follow your
+  desktop; an accent color for links and the page showing; frosted glass.
+- **Fonts:** for posts and for the interface, any of eleven bundled fonts or
+  your desktop's own; the size of the interface.
+- **Reading:** text size, line spacing, column width, space between
+  paragraphs and letters, heading size, justified text, pictures wider than
+  the text, dimmed pictures on dark themes, footnotes beside the text or at
+  the end.
+- **Lists:** how close rows are, how far back Home looks, how many posts
+  each blog shows on Blogs, whether read or paywalled posts show.
+- **Behaviour:** whether the top bar fades while you read, whether opening a
+  post makes it read or ten seconds of reading does, whether links to posts
+  you follow open in Larder, whether tabs come back at start, starting at
+  login, how often blogs are checked.
+- **Your data:** where your library is, a backup button, the bookmarklet, and
+  a way to put every setting back.
 
 | Keys | Does |
 |---|---|
 | Ctrl+L | go to the subscribe field |
 | Ctrl+R | check every blog now |
-| Ctrl+1, Ctrl+2, Ctrl+3, Ctrl+4 | Home, Picks, Blogs, Continue |
+| Ctrl+1, Ctrl+2, Ctrl+3 | Home, Blogs, Continue |
+| Ctrl+Tab, Ctrl+Shift+Tab | next, previous tab |
 | Ctrl+P | search |
 | Ctrl+Shift+P | every command |
 | Ctrl+, | settings |
@@ -93,9 +115,13 @@ checked, where your library is, and a backup button.
 | F11 | full screen |
 | Ctrl+Q | quit |
 
-Click a post to read it. The bar at the top fades while you scroll and comes back
-when you move the mouse. Larder remembers where you stopped and opens the post
-there next time. Hover a footnote mark to see the note, or click it to keep the note
+Click a post to read it in a tab, after the pages in the top bar; clicking a
+post already open goes to its tab. A middle click or Ctrl+click opens a post in a
+tab behind, for later; it counts as opened only once you look at it. Close a tab
+with its ×, a middle click, Ctrl+W or Esc. Tabs come back when Larder starts
+again, each where you left it. The bar at the top fades while you scroll and
+comes back when you move the mouse. Larder remembers where you stopped and opens
+the post there next time. Hover a footnote mark to see the note, or click it to keep the note
 open; click a picture to see it full-window. Links to posts from blogs you follow
 open in Larder, and everything else opens in your browser.
 
@@ -106,7 +132,8 @@ open in Larder, and everything else opens in your browser.
 | Home, End | top, bottom |
 | Ctrl+Enter | open the post in your browser |
 | Ctrl+S | save the post for later, or unsave it |
-| Esc | close a note or picture, then the post |
+| Ctrl+W | close the post's tab |
+| Esc | close a note or picture, then the post's tab |
 
 On a desktop that can blur what is behind a window, such as COSMIC, the
 background is frosted glass.
@@ -167,5 +194,12 @@ posts), `crypto` (checking the model download).
 
 ## Fonts
 
-Literata, Newsreader and Monaspace Xenon, under the SIL Open Font License; the
-licenses are in `assets/fonts/licenses`.
+Serifs: Literata, Newsreader, Source Serif 4, Charis SIL, Crimson Pro, EB
+Garamond and Libre Baskerville. Sans serifs: Inter, IBM Plex Sans, Source Sans 3
+and Atkinson Hyperlegible. Monaspace Xenon for figures. All are under the SIL
+Open Font License; the licenses are in `assets/fonts/licenses`.
+
+Fonts whose license reserves their name (Source Serif 4, Source Sans 3, IBM Plex
+Sans, Charis SIL, Libre Baskerville) are their projects' own files, unchanged.
+The others are Google Fonts' Latin and Latin Extended subsets, in regular,
+italic and bold, split so the more common file stays small.

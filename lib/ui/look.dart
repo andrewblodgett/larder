@@ -9,9 +9,17 @@ import 'themes.dart';
 import 'typography.dart';
 
 class Look {
-  Look(this.appearance, {this.frosted = false})
-    : colors = ThemeColors.named(appearance.theme),
-      type = TypeScale(appearance, ThemeColors.named(appearance.theme));
+  /// [desktopDark] is whether the desktop is set to dark, for an appearance
+  /// that follows it.
+  factory Look(Appearance appearance, {bool frosted = false, bool desktopDark = true}) {
+    final colors = ThemeColors.named(
+      appearance.themeFor(dark: desktopDark),
+      accent: appearance.accent,
+    );
+    return Look._(appearance, colors, TypeScale(appearance, colors), frosted: frosted);
+  }
+
+  Look._(this.appearance, this.colors, this.type, {required this.frosted});
 
   final Appearance appearance;
   final ThemeColors colors;
@@ -35,5 +43,7 @@ class LookScope extends InheritedWidget {
 
   @override
   bool updateShouldNotify(LookScope oldWidget) =>
-      look.appearance != oldWidget.look.appearance || look.frosted != oldWidget.look.frosted;
+      look.appearance != oldWidget.look.appearance ||
+      look.frosted != oldWidget.look.frosted ||
+      look.colors.name != oldWidget.look.colors.name;
 }

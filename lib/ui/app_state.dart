@@ -4,6 +4,7 @@ library;
 
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -14,10 +15,12 @@ import '../core/settings.dart';
 import '../core/store.dart';
 import '../platform/picture_cache.dart';
 import '../platform/single_instance.dart';
+import '../platform/whole_file.dart';
 import '../platform/window.dart';
 import 'commands.dart';
 import 'library.dart';
 import 'subscribe_field.dart';
+import 'tab_session.dart';
 
 /// What can drop down under the top bar, one at a time.
 enum Sheet {
@@ -31,9 +34,6 @@ enum Sheet {
 /// The tabs in the top bar.
 enum LarderPage {
   home('Home'),
-
-  /// Shown once the ranker has enough to go on.
-  picks('Picks'),
   blogs('Blogs'),
   continuing('Continue'),
 
@@ -51,9 +51,12 @@ class AppState extends ChangeNotifier {
     required this.pictures,
     Settings settings = const Settings(),
     this.settingsFile,
+    this.sessionFile,
     this.instance,
   }) : _settings = settings {
-    library.checkEvery = settings.checkEvery;
+    library
+      ..checkEvery = settings.checkEvery
+      ..homeReach = settings.lists.homeReach;
   }
 
   final Library library;
@@ -77,25 +80,42 @@ class AppState extends ChangeNotifier {
   Future<void> changeSettings(Settings settings) async {
     final frostChanged = settings.appearance.frost != _settings.appearance.frost;
     _settings = settings;
-    library.checkEvery = settings.checkEvery;
+    library
+      ..checkEvery = settings.checkEvery
+      ..homeReach = settings.lists.homeReach;
+    if (!settings.behaviour.fadeTopBar) _chromeHidden = false;
     notifyListeners();
     if (frostChanged) await window.setFrost(settings.appearance.frost);
-    final file = settingsFile;
-    if (file != null) {
-      // Written beside and moved over, so a crash never leaves half a file.
-      final temporary = File('${file.path}.new');
-      await temporary.writeAsString(settings.toJsonText(), flush: true);
-      await temporary.rename(file.path);
-    }
+    await _settingsWriter?.write(settings.toJsonText());
   }
+
+  late final _settingsWriter = settingsFile == null ? null : WholeFile(settingsFile!);
+  late final _sessionWriter = sessionFile == null ? null : WholeFile(sessionFile!);
+
+  /// Done once the open tabs, as they are now, are saved.
+  Future<void> get tabsSaved => _sessionWriter?.settled ?? Future.value();
 
   /// The claim to be the one Larder running, given up on quitting so the
   /// next launch starts fresh instead of finding a dead socket.
   final SingleInstance? instance;
 
-  /// The post open in the reader, or null for the list.
+  /// The post showing, the active tab's, or null for a page.
   Post? get reading => _reading;
   Post? _reading;
+
+  /// Posts open as tabs, in the order of the strip in the top bar. Only the
+  /// active one has a reader: switching away saves your place and the time
+  /// you spent, as closing did, and coming back picks up there.
+  List<Post> get tabs => List.unmodifiable(_tabs);
+  final _tabs = <Post>[];
+
+  /// Tabs opened in the background and not looked at yet: they count as
+  /// opened (for the ranker) only once you switch to them.
+  final _notLookedAt = <int>{};
+
+  /// Where the open tabs are saved, to come back when Larder next starts, or
+  /// null not to save them (tests).
+  final File? sessionFile;
 
   /// Whether the top bar and scrollbar have faded out (while reading, after
   /// you scroll; moving the mouse brings them back).
@@ -123,6 +143,7 @@ class AppState extends ChangeNotifier {
     library.startRefreshing();
   }
 
+  /// Shows a page in place of a blog's page or a tab (which stays open).
   void show(LarderPage page) {
     if (page == _page && _reading == null && _blogPage == null) return;
     _page = page;
@@ -130,6 +151,7 @@ class AppState extends ChangeNotifier {
     _blogPage = null;
     _chromeHidden = false;
     _arrived();
+    _saveSession();
     notifyListeners();
   }
 
@@ -137,6 +159,7 @@ class AppState extends ChangeNotifier {
     _blogPage = blogId;
     _reading = null;
     _sheet = null;
+    _saveSession();
     notifyListeners();
   }
 
@@ -147,20 +170,128 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  void openPost(Post post) {
-    _reading = post;
-    _readingSaved = library.isSaved(post);
+  /// Opens [post] in a tab (after the active one), or switches to its tab
+  /// if it has one. [inBackground] opens the tab without switching to it.
+  void openPost(Post post, {bool inBackground = false}) {
+    var tab = _tabs.where((open) => open.id == post.id).firstOrNull;
+    if (tab == null) {
+      tab = post;
+      final active = _reading == null ? -1 : _tabs.indexWhere((open) => open.id == _reading!.id);
+      _tabs.insert(active < 0 ? _tabs.length : active + 1, post);
+      _notLookedAt.add(post.id);
+    }
     _sheet = null;
-    library.markOpened(post);
+    if (!inBackground) _activate(tab);
+    _saveSession();
     notifyListeners();
   }
 
+  void _activate(Post post) {
+    _reading = post;
+    _readingSaved = library.isSaved(post);
+    _chromeHidden = false;
+    if (_notLookedAt.remove(post.id)) {
+      library.markOpened(post, read: _settings.behaviour.markRead == MarkRead.onOpen);
+    }
+  }
+
+  /// Closes the active tab (Esc in the reader, Ctrl+W).
   void closePost() {
+    final post = _reading;
+    if (post != null) closeTab(post);
+  }
+
+  /// Closes [post]'s tab. If it was showing, the tab to its right shows
+  /// instead (or to its left), or with no tabs left, the page under them.
+  void closeTab(Post post) {
+    final at = _tabs.indexWhere((open) => open.id == post.id);
+    if (at < 0) return;
+    _tabs.removeAt(at);
+    _notLookedAt.remove(post.id);
+    if (_reading?.id == post.id) {
+      if (_tabs.isEmpty) {
+        _reading = null;
+        _chromeHidden = false;
+        _arrived();
+      } else {
+        _activate(_tabs[math.min(at, _tabs.length - 1)]);
+      }
+    }
+    _saveSession();
+    notifyListeners();
+  }
+
+  /// Steps [by] through the page and the tabs, wrapping around (Ctrl+Tab,
+  /// Ctrl+Shift+Tab). The page counts as the first.
+  void stepTabs(int by) {
+    if (_tabs.isEmpty) return;
+    final views = <Post?>[null, ..._tabs];
+    final now = views.indexWhere((view) => view?.id == _reading?.id);
+    final next = views[(now + by) % views.length];
+    if (next == null) {
+      _reading = null;
+      _chromeHidden = false;
+      _arrived();
+    } else {
+      _activate(next);
+    }
+    _saveSession();
+    notifyListeners();
+  }
+
+  /// Shows the page under the tabs, leaving them open.
+  void showPage() {
     if (_reading == null) return;
     _reading = null;
     _chromeHidden = false;
     _arrived();
+    _saveSession();
     notifyListeners();
+  }
+
+  /// Stops following [blogId], leaving its page and closing its posts' tabs
+  /// first, as the posts go with it.
+  void unsubscribe(int blogId) {
+    for (final post in [..._tabs]) {
+      if (post.blogId == blogId) closeTab(post);
+    }
+    closeBlog();
+    library.unsubscribe(blogId);
+  }
+
+  /// Opens the tabs saved when Larder last closed, and shows the one that
+  /// was showing, unless the setting says to start with none. Nothing is recorded as opened: you had opened them then.
+  void restoreTabs() {
+    final file = sessionFile;
+    if (file == null || !file.existsSync() || !_settings.behaviour.reopenTabs) return;
+    final session = TabSession.fromJsonText(file.readAsStringSync());
+    _tabs
+      ..clear()
+      ..addAll(library.store.postsWithIds(session.open));
+    final open = {for (final post in _tabs) post.id};
+    _notLookedAt
+      ..clear()
+      ..addAll(session.notLookedAt.where(open.contains));
+    final active = _tabs.where((post) => post.id == session.active).firstOrNull;
+    if (active != null) _activate(active);
+    notifyListeners();
+  }
+
+  /// Saves the open tabs; [active] in place of the one showing (quitting
+  /// takes the reader away first).
+  Future<void> _saveSession({Post? active}) async {
+    final writer = _sessionWriter;
+    if (writer == null) return;
+    final session = TabSession(
+      open: [for (final post in _tabs) post.id],
+      active: (active ?? _reading)?.id,
+      notLookedAt: _notLookedAt.toList(),
+    );
+    try {
+      await writer.write(session.toJsonText());
+    } on FileSystemException catch (error) {
+      debugPrint('the open tabs could not be saved: $error');
+    }
   }
 
   /// Coming back to a page: Home may take its order again, if it is old.
@@ -173,8 +304,11 @@ class AppState extends ChangeNotifier {
   /// Closes the app. A post being read is left first, so it saves where you
   /// were and how long you read: closing the window skips that otherwise.
   Future<void> quit() async {
-    if (_reading != null) {
-      closePost();
+    final active = _reading;
+    if (active != null) {
+      // Leave the post without closing its tab, which comes back next time.
+      _reading = null;
+      notifyListeners();
       // The frame that takes the reader away saves its session. A window
       // that is minimized may not draw one, so not forever.
       await WidgetsBinding.instance.endOfFrame.timeout(
@@ -182,12 +316,13 @@ class AppState extends ChangeNotifier {
         onTimeout: () {},
       );
     }
+    await _saveSession(active: active);
     await instance?.close();
     await window.close();
   }
 
   void hideChrome() {
-    if (_chromeHidden || _reading == null) return;
+    if (_chromeHidden || _reading == null || !_settings.behaviour.fadeTopBar) return;
     _chromeHidden = true;
     notifyListeners();
   }

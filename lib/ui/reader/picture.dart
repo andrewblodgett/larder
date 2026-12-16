@@ -1,4 +1,5 @@
-/// Pictures in a post: loaded from the cache, never wider than the column,
+/// Pictures in a post: loaded from the cache, no wider than the column
+/// (unless wide pictures are on, see blocks.dart),
 /// space kept for them while they load when the page says how big they are.
 /// One that cannot load leaves its description in a thin outline.
 library;
@@ -93,9 +94,13 @@ class _PictureViewState extends State<PictureView> {
             gaplessPlayback: true,
             semanticLabel: picture.alt.isEmpty ? null : picture.alt,
           );
+    final look = Look.of(context);
+    final dim = look.colors.isDark && look.appearance.dimPictures;
     return ConstrainedBox(
       constraints: BoxConstraints(maxWidth: inTable ? _tableWidth : double.infinity),
-      child: image,
+      // On a dark theme a bright picture glares; a little of the ground
+      // showing through calms it.
+      child: dim ? Opacity(opacity: 0.85, child: image) : image,
     );
   }
 

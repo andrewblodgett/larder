@@ -6,11 +6,11 @@ library;
 
 import 'dart:math' as math;
 
+import 'package:flutter/rendering.dart' show BoxHitTestResult, BoxParentData, RenderShiftedBox;
 import 'package:flutter/widgets.dart' hide TableCell;
 
 import '../../core/document.dart' hide TableRow;
 import '../look.dart';
-import '../typography.dart';
 import '../widgets.dart';
 import 'inlines.dart';
 import 'picture.dart';
@@ -44,12 +44,22 @@ class BlockView extends StatelessWidget {
   Widget build(BuildContext context) {
     final scope = ReaderScope.of(context);
     final body = scope.body;
-    final line = body.fontSize! * (body.height ?? 1.5);
-    final after = last ? 0.0 : line * 0.6;
     final look = Look.of(context);
+    final appearance = look.appearance;
+    final line = body.fontSize! * (body.height ?? 1.5);
+    final after = last ? 0.0 : line * 0.6 * appearance.paragraphSpacing;
     final child = switch (block) {
-      Paragraph(:final inlines) => RichInlines(inlines, style: body),
-      Heading(:final level, :final inlines) => _heading(level, inlines, body),
+      Paragraph(:final inlines) => RichInlines(
+        inlines,
+        style: body,
+        textAlign: appearance.justify ? TextAlign.justify : null,
+      ),
+      Heading(:final level, :final inlines) => _heading(
+        level,
+        inlines,
+        body,
+        appearance.headingScale,
+      ),
       Quote(:final blocks) => _quote(blocks, look),
       ListBlock() => _ListView(block as ListBlock),
       CodeBlock(:final text) => _code(text, look, scope),
@@ -67,17 +77,19 @@ class BlockView extends StatelessWidget {
     );
   }
 
-  Widget _heading(int level, List<Inline> inlines, TextStyle body) {
-    final size = switch (level) {
-      1 => scaleStep(2),
-      2 => scaleStep(2) * 0.92,
-      3 => scaleStep(1),
-      _ => body.fontSize!,
+  /// A heading, sized from the text around it: the top level a good step
+  /// bigger, the fourth level and below the text's size, in italics.
+  Widget _heading(int level, List<Inline> inlines, TextStyle body, double scale) {
+    final step = switch (level) {
+      1 => 1.3,
+      2 => 1.2,
+      3 => 1.08,
+      _ => 1.0,
     };
     return RichInlines(
       inlines,
       style: body.copyWith(
-        fontSize: math.max(size, body.fontSize!),
+        fontSize: body.fontSize! * math.max(1, step * scale),
         height: 1.3,
         fontStyle: level >= 4 ? FontStyle.italic : null,
       ),
@@ -115,7 +127,7 @@ class BlockView extends StatelessWidget {
   Widget _figure(Picture picture, List<Inline> caption, TextStyle body, Look look) => Column(
     crossAxisAlignment: CrossAxisAlignment.center,
     children: [
-      PictureView(picture),
+      look.appearance.widePictures ? _Wider(child: PictureView(picture)) : PictureView(picture),
       if (caption.isNotEmpty) ...[
         const SizedBox(height: 8),
         RichInlines(
@@ -308,4 +320,73 @@ class _DetailsViewState extends State<_DetailsView> {
       ],
     );
   }
+}
+
+/// Lets a picture be wider than the column of text: up to half as wide again,
+/// and never past the window's edges. It stays centered on the column.
+class _Wider extends StatelessWidget {
+  const _Wider({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (ReaderScope.of(context).inTable) return child;
+    final window = MediaQuery.sizeOf(context).width;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final column = constraints.maxWidth;
+        return _Hanging(
+          widest: math.max(column, math.min(column * 1.5, window - 48)),
+          child: child,
+        );
+      },
+    );
+  }
+}
+
+/// Lays its child out up to [widest] wide and centers it on itself, hanging
+/// over its own edges evenly if the child is wider than it may be.
+class _Hanging extends SingleChildRenderObjectWidget {
+  const _Hanging({required this.widest, super.child});
+
+  final double widest;
+
+  @override
+  _RenderHanging createRenderObject(BuildContext context) => _RenderHanging(widest);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderHanging renderObject) =>
+      renderObject.widest = widest;
+}
+
+class _RenderHanging extends RenderShiftedBox {
+  _RenderHanging(this._widest) : super(null);
+
+  double _widest;
+  set widest(double value) {
+    if (value == _widest) return;
+    _widest = value;
+    markNeedsLayout();
+  }
+
+  @override
+  void performLayout() {
+    final child = this.child;
+    if (child == null) {
+      size = constraints.smallest;
+      return;
+    }
+    child.layout(
+      BoxConstraints(maxWidth: math.max(_widest, constraints.maxWidth)),
+      parentUsesSize: true,
+    );
+    size = constraints.constrain(child.size);
+    (child.parentData! as BoxParentData).offset = Offset((size.width - child.size.width) / 2, 0);
+  }
+
+  /// The part hanging over the edges is clickable too.
+  @override
+  bool hitTest(BoxHitTestResult result, {required Offset position}) =>
+      hitTestChildren(result, position: position);
 }

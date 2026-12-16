@@ -11,7 +11,6 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 
 import '../core/article.dart';
-import '../core/buckets.dart';
 import '../core/counts.dart';
 import '../core/discovery.dart';
 import '../core/embedding_workers.dart';
@@ -88,19 +87,24 @@ Future<Ranking?> _rankInBackground({
   ),
 );
 
-/// Draws Picks on another isolate: every candidate is scored afresh under the
-/// drawn weights, too many to do between frames.
-Future<List<int>> _drawPicksInBackground(Ranking ranking, List<PostFacts> candidates, int seed) =>
-    Isolate.run(() => ranking.picks(candidates, math.Random(seed)));
+/// Draws Home's order on another isolate: every unread post is scored afresh
+/// under the drawn weights, too many to do between frames.
+Future<List<int>> _drawHomeInBackground(
+  Ranking ranking,
+  List<PostFacts> posts,
+  Map<int, Duration> ages,
+  Map<int, Level> levels,
+  int seed,
+) => Isolate.run(() => arrangeHome(ranking.homeCandidates(posts, ages, math.Random(seed)), levels));
 
 class Library extends ChangeNotifier {
   Library(this.store, {Fetcher? fetcher, this.modelFolder})
     : fetcher = fetcher ?? Fetcher(),
-      _order = HomeOrder.take(store.blogs()),
       _readTime = switch (store.adoptedFit(readTimeFit)) {
         final String json => ReadTimeModel.fromJson(json),
         null => ReadTimeModel.prior(),
       } {
+    _takeHomeOrder();
     _reload();
   }
 
@@ -119,29 +123,18 @@ class Library extends ChangeNotifier {
   List<Blog> get blogs => _blogs;
   List<Blog> _blogs = const [];
 
-  /// The blogs on Home, in Home's order.
-  List<Blog> get home => _order.arrange(_blogs);
-  HomeOrder _order;
+  /// The posts on Home, in Home's order (see core/home.dart). A post you
+  /// open stays in its place, dimmed, until the order is taken again.
+  List<Post> get home => _home;
+  List<Post> _home = const [];
+  List<int> _homeIds = const [];
 
-  /// Each blog's group on the Blogs page, by blog id.
-  Map<int, ReadingBucket> get buckets => _buckets;
-  Map<int, ReadingBucket> _buckets = const {};
+  /// When Home's order was last taken.
+  DateTime _homeTakenAt = DateTime.now();
 
   /// Each blog's newest few posts, by blog id.
   Map<int, List<Post>> get latest => _latest;
   Map<int, List<Post>> _latest = const {};
-
-  /// The posts Home shows for [blog]: its newest few, or for a Quiet blog
-  /// only those that come through.
-  List<Post> homePostsOf(Blog blog) {
-    final posts = _latest[blog.id] ?? const <Post>[];
-    final through = _order.throughQuiet[blog.id];
-    if (blog.level != Level.quiet || through == null) return posts;
-    return [
-      for (final post in posts)
-        if (through.contains(post.id)) post,
-    ];
-  }
 
   /// Continue: posts you started and stopped partway through (the most
   /// recently read first, with how far you got), and posts you saved.
@@ -168,14 +161,9 @@ class Library extends ChangeNotifier {
   }
 
   /// What the ranker learned, or null until it has enough to go on (Home is
-  /// then newest first, and Picks hidden).
+  /// then newest first).
   Ranking? get ranking => _ranking;
   Ranking? _ranking;
-
-  /// The posts on Picks, best first under this visit's draw.
-  List<Post> get picks => _picks;
-  List<Post> _picks = const [];
-  List<int> _pickIds = const [];
 
   /// How long posts take you to read.
   ReadTimeModel get readTime => _readTime;
@@ -192,6 +180,17 @@ class Library extends ChangeNotifier {
 
   /// How often every blog is checked, which the settings page sets. A change
   /// takes effect from the next check.
+  /// How far back Home looks for unread posts (a setting). Changing it
+  /// takes Home's order again.
+  Duration get homeReach => _homeReach;
+  Duration _homeReach = const Lists().homeReach;
+  set homeReach(Duration reach) {
+    if (reach == _homeReach) return;
+    _homeReach = reach;
+    _takeHomeOrder(newVisit: false);
+    _reload();
+  }
+
   Duration get checkEvery => _checkEvery;
   Duration _checkEvery = const Settings().checkEvery;
   set checkEvery(Duration every) {
@@ -479,7 +478,7 @@ class Library extends ChangeNotifier {
     final candidates = [
       for (final posts in store.latestPosts().values)
         for (final post in posts) post.id,
-      ...store.unreadSince(now.subtract(picksSpan)),
+      ...store.unreadSince(now.subtract(_homeReach)),
     ];
     try {
       final ranking = await _rankInBackground(
@@ -495,8 +494,8 @@ class Library extends ChangeNotifier {
       _ranking = ranking;
       if (ranking != null) {
         store.saveFit(rankerFit, ranking.ranker.describe(), heldOut: jsonEncode(ranking.report));
-        // Picks appears with the first fit; it needs something to show.
-        if (first) unawaited(_drawPicks(ranking, now));
+        // Home leaves newest-first order with the first fit.
+        if (first) _takeHomeOrder(newVisit: false);
       }
       notifyListeners();
     } catch (error, stack) {
@@ -509,7 +508,7 @@ class Library extends ChangeNotifier {
   /// Takes Home's order again if it is old. Called when you come back to
   /// Home, never while you are looking at it.
   void retakeHomeOrderIfOld() {
-    if (!_order.olderThan(homeOrderLasts)) return;
+    if (DateTime.now().difference(_homeTakenAt) <= homeOrderLasts) return;
     _takeHomeOrder();
     _reload();
     // For the next time: the fit takes a few seconds, and Home is not
@@ -520,57 +519,54 @@ class Library extends ChangeNotifier {
     }
   }
 
-  /// Takes Home's order from the ranker's blog scores (newest first without
-  /// a ranker), and draws Picks again.
+  /// Takes Home's order: unread posts of the last [homeReach] by the
+  /// ranker's draw (see Ranking.homeCandidates), or newest first without a
+  /// ranker. With the ranker it is drawn on another isolate and arrives a
+  /// moment later.
   void _takeHomeOrder({bool newVisit = true}) {
-    final blogs = store.blogs();
+    final now = DateTime.now();
+    _homeTakenAt = now;
+    if (newVisit) _seenInThisOrder.clear();
+    final posts = store.postsWithIds(store.unreadSince(now.subtract(_homeReach)));
+    final levels = {for (final blog in store.blogs()) blog.id: blog.level};
     final ranking = _ranking;
     if (ranking == null) {
-      _order = HomeOrder.take(blogs);
-      _pickIds = const [];
-    } else {
-      final now = DateTime.now();
-      final latest = store.latestPosts();
-      final facts = _factsOf([
-        for (final posts in latest.values)
-          for (final post in posts) post.id,
-      ]);
-      final through = <int, Set<int>>{};
-      final byId = {
-        for (final posts in latest.values)
-          for (final post in posts) post.id: post,
-      };
-      for (final id in ranking.throughQuiet(blogs, latest, facts)) {
-        (through[byId[id]!.blogId] ??= {}).add(id);
-      }
-      _order = HomeOrder.take(
-        blogs,
-        scores: ranking.blogScores(latest, facts, now: now),
-        throughQuiet: through,
-        now: now,
-      );
-      unawaited(_drawPicks(ranking, now));
+      _homeIds = arrangeHome([
+        for (final post in posts)
+          HomeCandidate(
+            id: post.id,
+            blogId: post.blogId,
+            claim: post.published.millisecondsSinceEpoch.toDouble(),
+          ),
+      ], levels);
+      return;
     }
-    if (newVisit) _seenInThisOrder.clear();
+    unawaited(_drawHome(ranking, posts, levels, now));
   }
 
-  Map<int, PostFacts> _factsOf(List<int> ids) => {
-    for (final post in store.postFacts(model: _modelName, ids: ids)) post.id: post,
-  };
+  Future<void> _drawHome(
+    Ranking ranking,
+    List<Post> posts,
+    Map<int, Level> levels,
+    DateTime now,
+  ) async {
+    final facts = store.postFacts(model: _modelName, ids: [for (final post in posts) post.id]);
+    final ages = {for (final post in posts) post.id: now.difference(post.published)};
+    final ids = await _drawHomeInBackground(
+      ranking,
+      facts,
+      ages,
+      levels,
+      now.millisecondsSinceEpoch,
+    );
+    // A newer take may have finished first.
+    if (_disposed || _homeTakenAt != now) return;
+    _homeIds = ids;
+    _reload();
+  }
 
   /// The model whose vectors the ranker reads, once the workers are up.
   String? _modelName;
-
-  Future<void> _drawPicks(Ranking ranking, DateTime now) async {
-    final candidates = store.postFacts(
-      model: _modelName,
-      ids: store.unreadSince(now.subtract(picksSpan)),
-    );
-    final ids = await _drawPicksInBackground(ranking, candidates, now.millisecondsSinceEpoch);
-    if (_disposed) return;
-    _pickIds = ids;
-    _reload();
-  }
 
   /// The blog page's note under an unread post: the stars the ranker
   /// expects, and why if one reason stands out. Null for a post you have
@@ -634,9 +630,17 @@ class Library extends ChangeNotifier {
   /// leaves in the middle of one.
   void leftPost() => Future.microtask(_reload);
 
-  /// Records that [post] was opened, so it shows as read.
-  void markOpened(Post post) {
+  /// Records that [post] was opened, and unless [read] is false, that it
+  /// counts as read (see Behaviour.markRead).
+  void markOpened(Post post, {bool read = true}) {
     store.recordOpen(post.id);
+    if (read) store.recordRead(post.id);
+    _reload();
+  }
+
+  /// Records that [post] counts as read, having been read for a while.
+  void markRead(Post post) {
+    store.recordRead(post.id);
     _reload();
   }
 
@@ -645,6 +649,8 @@ class Library extends ChangeNotifier {
   Future<String> subscribe(String address) async {
     final found = await discoverFeed(fetcher, address);
     store.addBlog(found.feedUrl, found.feed, etag: found.etag, lastModified: found.lastModified);
+    // You just asked for its posts: Home takes them in at once.
+    _takeHomeOrder(newVisit: false);
     _reload();
     unawaited(countUncounted());
     unawaited(embedUnembedded());
@@ -715,21 +721,11 @@ class Library extends ChangeNotifier {
     // A refresh or count still under way when the app closed.
     if (_disposed) return;
     _blogs = store.blogs();
-    _latest = store.latestPosts();
+    _latest = store.latestPosts(perBlog: postsPerBlogChoices.last);
     final now = DateTime.now();
-    _picks = store.postsWithIds(_pickIds);
+    _home = store.postsWithIds(_homeIds);
     _started = store.startedPosts(since: now.subtract(continueLasts), through: readTimeThrough);
     _saved = store.savedPosts();
-    final reading = store.readingByBlog(now.subtract(bucketWindow));
-    _buckets = {
-      for (final blog in _blogs)
-        blog.id: bucketOf(
-          published: reading[blog.id]?.published ?? 0,
-          opened: reading[blog.id]?.opened ?? 0,
-          followed: blog.followed,
-          now: now,
-        ),
-    };
     notifyListeners();
   }
 

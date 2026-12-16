@@ -1,7 +1,9 @@
 /// The one bar at the top of the window, the same on every page:
 ///
-///     [ Home  Picks  Blogs  Continue ]     [ checking…  paste a blog…  Subscribe  –  □  × ]
+///     [ Home  Blogs  Continue | post  post ]   [ checking…  paste a blog…  Subscribe  Settings  –  □  × ]
 ///
+/// After the pages come the posts open in tabs: click one to show it, its ×
+/// or a middle click to close it.
 /// It is also the window's title bar: drag its empty parts to move the window,
 /// double-click them to maximize. Nothing page-specific ever goes here.
 library;
@@ -43,14 +45,37 @@ class TopBar extends StatelessWidget {
               children: [
                 const SizedBox(width: 12),
                 for (final page in LarderPage.values)
-                  if (page != LarderPage.settings &&
-                      (page != LarderPage.picks || app.library.ranking != null))
+                  if (page != LarderPage.settings)
                     BarTab(
                       label: page.title,
-                      selected: app.page == page,
+                      selected: app.page == page && app.reading == null,
                       onTap: () => app.show(page),
                     ),
-                const Spacer(),
+                if (app.tabs.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    child: SizedBox(
+                      width: 1,
+                      height: 16,
+                      child: ColoredBox(color: look.colors.rule),
+                    ),
+                  ),
+                Expanded(
+                  child: Row(
+                    children: [
+                      for (final post in app.tabs)
+                        Flexible(
+                          child: _PostTab(
+                            key: ValueKey(post.id),
+                            title: post.title,
+                            selected: app.reading?.id == post.id,
+                            onTap: () => app.openPost(post),
+                            onClose: () => app.closeTab(post),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
                 if (app.library.refreshing)
                   Text(
                     'checking blogs…',
@@ -103,7 +128,7 @@ class BarTab extends StatelessWidget {
         decoration: BoxDecoration(
           border: Border(
             bottom: BorderSide(
-              color: selected ? look.colors.ink : const Color(0x00000000),
+              color: selected ? look.colors.accent : const Color(0x00000000),
               width: 1.5,
             ),
           ),
@@ -112,6 +137,90 @@ class BarTab extends StatelessWidget {
           label,
           style: look.type.label.copyWith(
             color: selected || hovered || focused ? look.colors.ink : look.colors.detail,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A post open in a tab: its title, cut short, and a × to close it that shows
+/// while the pointer is over the tab (or always, on the tab showing).
+class _PostTab extends StatelessWidget {
+  const _PostTab({
+    super.key,
+    required this.title,
+    required this.selected,
+    required this.onTap,
+    required this.onClose,
+  });
+
+  static const widest = 200.0;
+
+  final String title;
+  final bool selected;
+  final VoidCallback onTap;
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context) {
+    final look = Look.of(context);
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: widest),
+      child: Clickable(
+        onTap: onTap,
+        onMiddleClick: onClose,
+        tooltip: title,
+        builder: (context, hovered, focused) => Container(
+          height: topBarHeight,
+          padding: const EdgeInsets.only(left: 10, right: 4),
+          decoration: BoxDecoration(
+            border: Border(
+              bottom: BorderSide(
+                color: selected ? look.colors.accent : const Color(0x00000000),
+                width: 1.5,
+              ),
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(
+                child: Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  softWrap: false,
+                  style: look.type.label.copyWith(
+                    color: selected || hovered || focused ? look.colors.ink : look.colors.detail,
+                  ),
+                ),
+              ),
+              // Always laid out, so the title does not jump when it appears.
+              Opacity(
+                opacity: hovered || selected ? 1 : 0,
+                child: Clickable(
+                  onTap: onClose,
+                  tooltip: 'Close',
+                  builder: (context, overX, _) => Container(
+                    width: 20,
+                    height: 20,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: overX ? look.colors.rule : null,
+                      borderRadius: BorderRadius.circular(3),
+                    ),
+                    child: CustomPaint(
+                      size: const Size(7, 7),
+                      painter: _WindowGlyph(
+                        _Glyph.close,
+                        overX ? look.colors.ink : look.colors.detail,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
       ),

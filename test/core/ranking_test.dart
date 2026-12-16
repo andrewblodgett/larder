@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:larder/core/counts.dart';
 import 'package:larder/core/features.dart';
+import 'package:larder/core/home.dart';
 import 'package:larder/core/ranker.dart';
 import 'package:larder/core/ranking.dart';
 import 'package:larder/core/read_time.dart';
@@ -11,29 +12,6 @@ import 'package:larder/core/store.dart';
 import 'package:larder/core/value.dart';
 
 final _now = DateTime.utc(2026, 12, 16);
-
-Blog _blog(int id, {Level level = Level.normal}) => Blog(
-  id: id,
-  feedUrl: Uri.parse('https://$id.example/feed'),
-  title: 'Blog $id',
-  siteUrl: null,
-  level: level,
-  lastFetch: null,
-  lastPost: _now,
-  error: null,
-  followed: DateTime.utc(2026),
-);
-
-Post _post(PostFacts facts, {bool read = false, DateTime? published}) => Post(
-  id: facts.id,
-  blogId: facts.blogId,
-  blogTitle: 'Blog ${facts.blogId}',
-  title: facts.title,
-  url: null,
-  published: published ?? facts.firstSeen,
-  wordCount: facts.words,
-  read: read,
-);
 
 /// Four blogs of thirty posts each over two months: blog 0's you rate five
 /// stars, blog 1's you read and rate three, blogs 2 and 3 you pass over. Then
@@ -99,60 +77,32 @@ void main() {
     }
   });
 
-  test('blogs you like score higher; a blog with nothing unread scores 0', () {
-    final latest = {
-      for (final p in world.fresh) p.blogId: [_post(p)],
-    };
-    final scores = ranking.blogScores(latest, facts, now: _now);
-    expect(scores[0], greaterThan(scores[1]!));
-    expect(scores[1], greaterThan(scores[2]!));
-    expect(scores[1], greaterThan(scores[3]!));
-    final allRead = {
-      0: [_post(world.fresh[0], read: true)],
-    };
-    expect(ranking.blogScores(allRead, facts, now: _now)[0], 0);
-  });
+  test('Home: posts from blogs you like claim more, and a claim fades with age', () {
+    final fresh = [for (final p in world.fresh) facts[p.id]!];
+    HomeCandidate candidate(int blog, {Duration age = Duration.zero}) {
+      final post = fresh.firstWhere((p) => p.blogId == blog);
+      // The mean of many draws: one draw is noisy by design.
+      final claims = [
+        for (var seed = 0; seed < 200; seed++)
+          ranking.homeCandidates([post], {post.id: age}, math.Random(seed)).single.claim,
+      ];
+      return HomeCandidate(
+        id: post.id,
+        blogId: blog,
+        claim: claims.reduce((a, b) => a + b) / claims.length,
+        passesQuietBar: ranking
+            .homeCandidates([post], {post.id: age}, math.Random(0))
+            .single
+            .passesQuietBar,
+      );
+    }
 
-  test('a claim fades with age', () {
-    final prediction = ranking.predictions[world.fresh[0].id]!;
-    expect(
-      ranking.claim(prediction, const Duration(days: 30)),
-      lessThan(ranking.claim(prediction, Duration.zero)),
-    );
-  });
-
-  test('a Quiet blog comes through only with a post over the bar', () {
-    final latest = {
-      for (final p in world.fresh) p.blogId: [_post(p)],
-    };
-    final blogs = [_blog(0, level: Level.quiet), _blog(2, level: Level.quiet), _blog(1)];
-    final through = ranking.throughQuiet(blogs, latest, facts);
-    expect(through, {world.fresh[0].id});
-  });
-
-  test('picks: above average only, at most two a blog, at most a dozen', () {
-    final candidates = [
-      for (var i = 0; i < 40; i++)
-        PostFacts(
-          id: 2000 + i,
-          blogId: i % 4,
-          title: 'Candidate $i',
-          words: 500 + i * 50,
-          firstSeen: _now,
-        ),
-    ];
-    final picks = ranking.picks(candidates, math.Random(1));
-    // Blogs 2 and 3 you pass over: their posts are below an average post.
-    // Blogs 0 and 1 give two each.
-    expect(picks, hasLength(4));
-    final blogs = [for (final id in picks) (id - 2000) % 4];
-    expect(blogs.toSet(), {0, 1});
-    expect(blogs.where((b) => b == 0), hasLength(picksPerBlog));
-    final many = [
-      for (var i = 0; i < 200; i++)
-        PostFacts(id: 3000 + i, blogId: 10 + i, title: 'Other $i', words: 900, firstSeen: _now),
-    ];
-    expect(ranking.picks(many, math.Random(1)).length, lessThanOrEqualTo(picksCount));
+    expect(candidate(0).claim, greaterThan(candidate(1).claim));
+    expect(candidate(1).claim, greaterThan(candidate(2).claim));
+    expect(candidate(0, age: const Duration(days: 30)).claim, lessThan(candidate(0).claim));
+    // Only blog 0's post is good enough to come through from a Quiet blog.
+    expect(candidate(0).passesQuietBar, isTrue);
+    expect(candidate(2).passesQuietBar, isFalse);
   });
 
   group('reasons', () {

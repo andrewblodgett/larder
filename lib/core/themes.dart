@@ -31,7 +31,7 @@ class Theme {
   /// Dates, counts, labels.
   final int detail;
 
-  /// Prompts and hints; still must pass 4.5:1.
+  /// Prompts and hints; see [minimumContrast].
   final int faint;
 
   /// Hairlines between rows (decorative, no contrast requirement).
@@ -49,43 +49,133 @@ class Theme {
   bool get isDark => relativeLuminance(ground) < 0.2;
 }
 
-const themes = <String, Theme>{
-  'black': Theme(
-    name: 'black',
-    label: 'Black',
-    ground: 0x000000,
-    ink: 0xE9E6E0,
-    detail: 0x8E8B85,
-    faint: 0x78756F,
-    rule: 0x2A2927,
-    mark: 0x3B3934,
-    slip: 0xB5654F,
-  ),
-  'dim': Theme(
-    name: 'dim',
-    label: 'Dim',
-    ground: 0x1B1B1A,
-    ink: 0xDAD6CE,
-    detail: 0x9A968F,
-    faint: 0x8A867F,
-    rule: 0x33322F,
-    mark: 0x45433E,
-    slip: 0xC0735C,
-  ),
-  'paper': Theme(
-    name: 'paper',
-    label: 'Paper',
-    ground: 0xF4F1EA,
-    ink: 0x1A1917,
-    detail: 0x5F5C56,
-    faint: 0x6B6760,
-    rule: 0xDCD7CC,
-    mark: 0xE3DDCF,
-    slip: 0xA8452C,
-  ),
+/// A theme whose hairline, highlight and misspelling colors are worked out
+/// from its ground and ink: the hairline 15% of the way from ground to ink,
+/// the highlight 22%.
+Theme _theme(
+  String name,
+  String label, {
+  required int ground,
+  required int ink,
+  required int detail,
+  required int faint,
+  int? slip,
+}) => Theme(
+  name: name,
+  label: label,
+  ground: ground,
+  ink: ink,
+  detail: detail,
+  faint: faint,
+  rule: mix(ground, ink, 0.15),
+  mark: mix(ground, ink, 0.22),
+  slip: slip ?? 0xB5654F,
+);
+
+/// Every theme, in the order the settings page lists them. Each passes
+/// [minimumContrast] for its text colors (checked by a test): well above the
+/// WCAG minimum, since interface text is small and frosted glass lets the
+/// desktop show through behind it.
+final themes = <String, Theme>{
+  for (final theme in [
+    _theme('black', 'Black', ground: 0x000000, ink: 0xEEEBE5, detail: 0xB8B4AC, faint: 0x9E9A92),
+    _theme('night', 'Night', ground: 0x0E1116, ink: 0xE6EDF3, detail: 0xB4BDC7, faint: 0x9AA4AF),
+    _theme('dim', 'Dim', ground: 0x1B1B1A, ink: 0xE4E0D8, detail: 0xBDB9B1, faint: 0xA6A29A),
+    _theme(
+      'gruvbox',
+      'Gruvbox',
+      ground: 0x282828,
+      ink: 0xEBDBB2,
+      detail: 0xD5C4A1,
+      faint: 0xBDAE93,
+      slip: 0xFB4934,
+    ),
+    _theme(
+      'solarized-dark',
+      'Solarized dark',
+      ground: 0x002B36,
+      ink: 0xEEE8D5,
+      detail: 0xC5CCC9,
+      faint: 0xA7B4B4,
+      slip: 0xDC322F,
+    ),
+    _theme(
+      'contrast',
+      'High contrast',
+      ground: 0x000000,
+      ink: 0xFFFFFF,
+      detail: 0xE6E6E6,
+      faint: 0xD0D0D0,
+      slip: 0xFF5555,
+    ),
+    _theme(
+      'paper',
+      'Paper',
+      ground: 0xF4F1EA,
+      ink: 0x161513,
+      detail: 0x45423D,
+      faint: 0x5A5650,
+      slip: 0xA8452C,
+    ),
+    _theme(
+      'sepia',
+      'Sepia',
+      ground: 0xF1E7D0,
+      ink: 0x2B2116,
+      detail: 0x4A3D2E,
+      faint: 0x5C4E3B,
+      slip: 0xA8452C,
+    ),
+    _theme(
+      'solarized-light',
+      'Solarized light',
+      ground: 0xFDF6E3,
+      ink: 0x073642,
+      detail: 0x2F4F57,
+      faint: 0x43626A,
+      slip: 0xDC322F,
+    ),
+    _theme('slate', 'Slate', ground: 0x1E2329, ink: 0xE3E8EE, detail: 0xBCC4CD, faint: 0xA3ACB7),
+    _theme('forest', 'Forest', ground: 0x17201B, ink: 0xE2EADF, detail: 0xBAC6B7, faint: 0xA1AE9E),
+    _theme('mist', 'Mist', ground: 0xE9EDF1, ink: 0x14191F, detail: 0x39424C, faint: 0x4B5560),
+    _theme('linen', 'Linen', ground: 0xFAF7F2, ink: 0x1A1815, detail: 0x45403A, faint: 0x5A544C),
+  ])
+    theme.name: theme,
 };
 
+/// The contrast against the ground each text color must reach.
+const minimumContrast = {'ink': 10.0, 'detail': 7.5, 'faint': 6.0};
+
 const defaultTheme = 'black';
+
+/// Accent colors: the color of links, the page showing and the choices made.
+/// Each is a hue; [accentOn] darkens or lightens it for a theme until it
+/// reads as well as the theme's faint text. 'ink' is no accent at all.
+const accents = {
+  'ink': ('None', 0),
+  'blue': ('Blue', 0x4A8FE0),
+  'teal': ('Teal', 0x2BA39A),
+  'green': ('Green', 0x5DA34A),
+  'amber': ('Amber', 0xD9962B),
+  'rose': ('Rose', 0xD9577A),
+  'violet': ('Violet', 0x9A72DB),
+};
+
+const defaultAccent = 'ink';
+
+/// The accent [name] as it is drawn on [theme]: its hue moved toward the
+/// theme's ink, in small steps, until it has the contrast [minimumContrast]
+/// asks of faint text.
+int accentOn(Theme theme, String name) {
+  final hue = accents[name]?.$2;
+  if (hue == null || name == 'ink') return theme.ink;
+  final needed = minimumContrast['faint']!;
+  for (var step = 0; step <= 20; step++) {
+    final color = mix(hue, theme.ink, step / 20);
+    if (contrastRatio(color, theme.ground) >= needed) return color;
+  }
+  return theme.ink;
+}
 
 /// The color [fraction] of the way from [start] to [end], mixing each sRGB channel.
 int mix(int start, int end, double fraction) {

@@ -60,7 +60,7 @@ void main() {
     await embedding;
   });
 
-  test('with enough history: ranks, draws Picks, and notes unread posts', () async {
+  test('with enough history: ranks Home and notes unread posts', () async {
     final now = DateTime.now();
     final store = Store.inMemory();
     for (var blog = 0; blog < 3; blog++) {
@@ -92,6 +92,7 @@ void main() {
         if (blog.title == 'Blog 0') {
           store
             ..recordOpen(post.id, at: at.add(const Duration(minutes: 1)))
+            ..recordRead(post.id, at: at.add(const Duration(minutes: 1)))
             ..recordDepth(post.id, 1, at: at)
             ..recordDwell(post.id, const Duration(minutes: 1), at: at);
         }
@@ -104,12 +105,13 @@ void main() {
     expect(library.ranking, isNotNull);
     expect(store.adoptedFit(Library.rankerFit), isNotNull);
 
+    // The first fit takes Home's order by the ranker, drawn on another
+    // isolate: Blog 0's unread post, the one you would like, comes first.
     final deadline = DateTime.now().add(const Duration(seconds: 10));
-    while (library.picks.isEmpty && DateTime.now().isBefore(deadline)) {
+    while (library.home.firstOrNull?.blogTitle != 'Blog 0' && DateTime.now().isBefore(deadline)) {
       await Future<void>.delayed(const Duration(milliseconds: 20));
     }
-    // Blog 0's one unread post; the others' you pass over, so none of theirs.
-    expect([for (final post in library.picks) post.blogTitle], ['Blog 0']);
+    expect(library.home.first.blogTitle, 'Blog 0');
 
     final unread = store.postsOf(store.blogs().first.id).first;
     expect(library.noteFor(unread), startsWith('≈ '));

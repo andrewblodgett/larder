@@ -39,10 +39,7 @@ class BlogPage extends StatelessWidget {
         child: _Header(
           blog: blog,
           onLevel: (level) => app.library.setLevel(blog.id, level),
-          onUnsubscribe: () {
-            app.closeBlog();
-            app.library.unsubscribe(blog.id);
-          },
+          onUnsubscribe: () => app.unsubscribe(blog.id),
         ),
       );
       // The header, then each post; built as they scroll into view.
@@ -57,6 +54,7 @@ class BlogPage extends StatelessWidget {
             minutes: app.library.readTime.minutes(post),
             note: app.library.noteFor(post),
             onOpen: () => app.openPost(post),
+            onOpenBehind: () => app.openPost(post, inBackground: true),
           );
         },
       );

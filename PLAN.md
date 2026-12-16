@@ -15,11 +15,11 @@ The six laws from the essay, as they apply here:
 | Law | How this app follows it |
 |---|---|
 | 1. No unread counts | Nowhere. Blogs show when they last posted; read posts dim slightly and stay put. |
-| 2. No flat list of all recent posts | Home groups posts by blog. The only cross-blog list (Picks) is short and caps each blog at 2 posts. |
+| 2. No flat list of all recent posts | Home is ranked, not chronological, and never shows more than 2 posts of one blog in a row. Blogs groups posts by blog. |
 | 3. No difficult/annoying choices | Subscribing is cheap; a noisy blog can be turned down to Quiet instead of unsubscribed. The ranker does curation by default. |
 | 4. As engaging as you want | The ranker learns from your own ratings how much your reading behavior says about your taste, and weighs the two accordingly. No slider. |
 | 5. Good tradeoffs | Ranking for what's shown first, predictability where you navigate. |
-| 6. Different tradeoffs | Four tabs, each making a different tradeoff. |
+| 6. Different tradeoffs | Three pages, each making a different tradeoff. |
 
 ### The interface stays out of the way
 
@@ -101,17 +101,16 @@ important design decision in the project.
 
 ## 4. Views (tabs)
 
-**Home (the hybrid).** Every blog, ordered by blog score (§5), each showing its last
-3 posts in date order. Clicking a post opens it; clicking a blog name opens its
-page. This is the main screen.
+**Home (Chef's Choice).** One list of the unread posts of the last two months,
+by claim (§5), drawn by Thompson sampling so posts the ranker is unsure of get a
+turn, never more than 2 of one blog in a row. Newest first until the ranker has
+enough data. This is the main screen. (Built first as a per-blog Home plus a
+short Picks tab; folded together in milestone 7, when the per-blog Home and
+Blogs turned out to do the same job.)
 
-**Picks (Chef's Choice).** About 10 to 15 posts with the highest predicted value
-across all blogs, at most 2 per blog. Ranked by Thompson sampling, so it's the only
-place with exploration. Hidden until the ranker has enough data.
-
-**Blogs.** All subscriptions alphabetical, grouped into a few buckets by how much
-you read them (buckets update slowly). Shows "last posted 3 days ago" where an
-unread count would go. Subscription levels are set here, all on one screen.
+**Blogs.** Every blog, pinned first, then by when it last posted, each with its
+3 newest posts (a setting); Quiet blogs after a line. Shows "last posted 3 days
+ago" where an unread count would go. Subscription levels are set here.
 
 **Continue.** Posts you started but didn't finish (resume where you left off), plus
 saved posts.
@@ -222,7 +221,7 @@ v̂ ≈ b_blog + wᵀφ(post)
 - **Hyperparameters (α, σ², σ_b) tuned automatically** by maximizing the marginal
   likelihood (the evidence approximation, MacKay 1992), which has simple fixed-point
   updates. No cross-validation loop, no manual regularization strength.
-- **Posterior variance:** used by Picks for Thompson sampling (one draw from the
+- **Posterior variance:** used by Home for Thompson sampling (one draw from the
   posterior per session). Home uses the posterior mean only, so it stays deterministic.
 
 ### Blog score (Home ordering)
@@ -251,7 +250,7 @@ crap except for the liver?*, which you rated 4.5★").
 
 ### Cold start
 
-Until there are about 50 events: Home sorts by recency, Picks is hidden.
+Until there are about 50 events: Home sorts by recency.
 
 ---
 
@@ -435,7 +434,7 @@ link resolves, and every footnote reference finds its footnote.
      posts saved for later (Ctrl+S, or Save in the byline), kept until unsaved.
    - Saving and the command palette share one list of commands
      (`lib/ui/commands.dart`) with the key handler, so keys and palette cannot
-     disagree. Ctrl+1 to 4 are the tabs; Ctrl+, is Settings.
+     disagree. Ctrl+1 to 3 are the pages; Ctrl+, is Settings.
    - Search (Ctrl+P): blog names by the starts of their words, then posts by
      SQLite FTS5 (porter stemming, the title weighted 4× in BM25, the last word
      a prefix, every typed word quoted so nothing is read as query syntax),
@@ -464,6 +463,31 @@ link resolves, and every footnote reference finds its footnote.
    - Post rows keep their two times apart: the age under the title ("4 days
      ago"), the read time at the right ("7 min read").
 
+7. ✅ **Tabs, one ranked Home, settings** (added from use). As built:
+   - Posts open in tabs after the pages in the top bar, browser-style: a click
+     opens a post in a tab after the current one, or goes to its tab; a middle
+     click or Ctrl+click opens one behind, counted as opened only once shown.
+     Ctrl+W or Esc closes, Ctrl+Tab and Ctrl+Shift+Tab step through the page
+     and the tabs. Only the showing tab has a reader, so switching saves your
+     place and dwell exactly as closing did. The tabs are saved to
+     session.json on every change (written beside and renamed, one write at a
+     time) and come back at start without counting as opens.
+   - Home and Picks became one ranked Home (§4); Blogs became the per-blog
+     list, and the reading buckets went.
+   - "Read" is its own event, apart from "open", so a post can count as read
+     after 10 s of active reading instead of on opening (a setting). Version
+     6 of the schema gives every opened post a read event.
+   - Fonts: seven serifs and four sans serifs bundled, any for posts or the
+     interface. Those with a reserved name are their projects' files,
+     unchanged; the others Latin and Latin Extended subsets.
+   - Settings grew to about thirty, in Look, Fonts, Reading, Lists, Behaviour
+     and Your data, every value checked on load so a hand-edited file never
+     stops Larder. Accents are hues moved toward the theme's ink until they
+     reach the contrast asked of faint text, so every accent reads on every
+     theme (tested). Theme text is held to 10:1, 7.5:1 and 6:1 for ink,
+     detail and faint (tested). Hyphenation is left out: Flutter breaks lines
+     at soft hyphens but draws no hyphen.
+
 The ranker is fifth on purpose. It needs real reading data, and steps 1 to 4 give
 you a reader worth using while that data accumulates.
 
@@ -476,5 +500,4 @@ you a reader worth using while that data accumulates.
 2. ~~**Rating UI.**~~ Answered: at the end of the article only.
 3. ~~**Read styling.**~~ Settled in milestone 3: a slight dim (the title in the
    secondary text color).
-4. **Picks size and cap.** Built as 12 with at most 2 per blog. Right once you
-   have used it?
+4. ~~**Picks size and cap.**~~ Picks folded into Home in milestone 7.

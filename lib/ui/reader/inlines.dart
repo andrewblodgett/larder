@@ -91,9 +91,13 @@ class _RichInlinesState extends State<RichInlines> {
     }
     final link = run.link;
     if (link != null) {
+      // With an accent, links take its color; without, only an underline
+      // tells them apart.
+      final accented = look.colors.accent != look.colors.ink;
       style = style.copyWith(
+        color: accented ? look.colors.accent : null,
         decoration: TextDecoration.underline,
-        decorationColor: look.colors.faint,
+        decorationColor: accented ? look.colors.accent.withValues(alpha: 0.6) : look.colors.faint,
         decorationThickness: 1,
       );
     }

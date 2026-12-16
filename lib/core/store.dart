@@ -19,7 +19,7 @@ import 'search.dart';
 import 'text.dart';
 
 /// Bumped whenever the schema changes; [Store] upgrades older files step by step.
-const schemaVersion = 5;
+const schemaVersion = 6;
 
 /// What came of looking at a post's page for the rest of its text.
 enum ArticleState {
@@ -308,6 +308,16 @@ class Store {
       _db.execute('ALTER TABLE posts ADD COLUMN article TEXT');
       _db.userVersion = 5;
     }
+    if (_db.userVersion < 6) {
+      // A post counts as read once it has a 'read' event, which can now come
+      // after the 'open' (see Behaviour.markRead). Until now opening was
+      // reading.
+      _db.execute('''
+        INSERT INTO events (post_id, kind, at)
+          SELECT post_id, 'read', MIN(at) FROM events WHERE kind = 'open' GROUP BY post_id
+      ''');
+      _db.userVersion = 6;
+    }
   }
 
   // --- blogs ---
@@ -508,12 +518,12 @@ class Store {
     return [for (final id in ids) ?byId[id]];
   }
 
-  /// Ids of posts published since [since] that you have not opened.
+  /// Ids of posts published since [since] that you have not read.
   List<int> unreadSince(DateTime since) => [
     for (final row in _db.select(
       '''
       SELECT id FROM posts WHERE published >= ? AND NOT EXISTS (
-        SELECT 1 FROM events WHERE events.post_id = posts.id AND events.kind = 'open'
+        SELECT 1 FROM events WHERE events.post_id = posts.id AND events.kind = 'read'
       )
       ''',
       [since.millisecondsSinceEpoch],
@@ -537,7 +547,7 @@ class Store {
              posts.published, posts.word_count, posts.picture_count, posts.table_count,
              posts.equation_count, posts.code_count, posts.article,
              EXISTS (
-               SELECT 1 FROM events WHERE events.post_id = posts.id AND events.kind = 'open'
+               SELECT 1 FROM events WHERE events.post_id = posts.id AND events.kind = 'read'
              ) AS read
       FROM posts JOIN feeds ON feeds.id = posts.feed_id $where
     ''', parameters))
@@ -690,8 +700,18 @@ class Store {
     [postId, kind, (at ?? DateTime.now()).millisecondsSinceEpoch, value],
   );
 
-  /// Records that you opened [postId] in the reader.
+  /// Records that you opened [postId] in the reader (a signal for the
+  /// ranker, read or not).
   void recordOpen(int postId, {DateTime? at}) => _record(postId, 'open', at: at);
+
+  /// Records that [postId] counts as read: it leaves Home, and lists dim it.
+  /// Once is enough.
+  void recordRead(int postId, {DateTime? at}) {
+    final already = _db.select("SELECT 1 FROM events WHERE post_id = ? AND kind = 'read' LIMIT 1", [
+      postId,
+    ]);
+    if (already.isEmpty) _record(postId, 'read', at: at);
+  }
 
   void recordDepth(int postId, double depth, {DateTime? at}) =>
       _record(postId, 'depth', value: depth.clamp(0.0, 1.0), at: at);
@@ -797,22 +817,6 @@ class Store {
         ),
     ];
   }
-
-  /// For each blog, how many posts it published since [since] and how many of
-  /// those you opened.
-  Map<int, ({int published, int opened})> readingByBlog(DateTime since) => {
-    for (final row in _db.select(
-      '''
-      SELECT feed_id, COUNT(*) AS published,
-             SUM(EXISTS (
-               SELECT 1 FROM events WHERE events.post_id = posts.id AND events.kind = 'open'
-             )) AS opened
-      FROM posts WHERE published >= ? GROUP BY feed_id
-    ''',
-      [since.millisecondsSinceEpoch],
-    ))
-      row['feed_id'] as int: (published: row['published'] as int, opened: row['opened'] as int),
-  };
 
   // --- Continue ---
 
