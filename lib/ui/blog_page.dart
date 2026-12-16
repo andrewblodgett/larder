@@ -55,6 +55,7 @@ class BlogPage extends StatelessWidget {
           return PostRow(
             post: post,
             minutes: app.library.readTime.minutes(post),
+            note: app.library.noteFor(post),
             onOpen: () => app.openPost(post),
           );
         },

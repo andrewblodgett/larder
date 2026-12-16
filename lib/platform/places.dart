@@ -11,6 +11,11 @@ String dataFolder() {
   return folder.path;
 }
 
+/// The embedding model, installed next to the app as data/search-model
+/// (tool/build_search_model.dart). It may be missing, in a build made without
+/// it: Larder then ranks without looking at what posts are about.
+String modelFolder() => '${File(Platform.resolvedExecutable).parent.path}/data/search-model';
+
 /// Opens [url] in your default browser (or, for a mailto: link, your mail app).
 Future<void> openInBrowser(Uri url) async {
   if (!['http', 'https', 'mailto'].contains(url.scheme)) return;

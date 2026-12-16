@@ -15,7 +15,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final store = Store.open('${dataFolder()}/larder.db');
   final app = AppState(
-    library: Library(store),
+    library: Library(store, modelFolder: modelFolder()),
     window: AppWindow(),
     pictures: PictureCache.standard(),
   );

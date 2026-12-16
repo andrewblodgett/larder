@@ -14,6 +14,9 @@ import 'library.dart';
 /// The tabs in the top bar.
 enum LarderPage {
   home('Home'),
+
+  /// Shown once the ranker has enough to go on.
+  picks('Picks'),
   blogs('Blogs');
 
   const LarderPage(this.title);
@@ -147,7 +150,7 @@ class AppState extends ChangeNotifier {
   /// Keys the focused widget did not handle.
   ///
   ///     Ctrl+L   subscribe to a blog      Ctrl+R   check every blog now
-  ///     Ctrl+1   Home                     Ctrl+2   Blogs
+  ///     Ctrl+1   Home      Ctrl+2   Picks      Ctrl+3   Blogs
   ///     F11      full screen              Ctrl+Q   quit
   ///     Esc      close the subscribe field, or a blog's page
   KeyEventResult onKey(KeyEvent event) {
@@ -158,7 +161,10 @@ class AppState extends ChangeNotifier {
     if (ctrl && key == LogicalKeyboardKey.keyL) action = openSubscribe;
     if (ctrl && key == LogicalKeyboardKey.keyR) action = library.refresh;
     if (ctrl && key == LogicalKeyboardKey.digit1) action = () => show(LarderPage.home);
-    if (ctrl && key == LogicalKeyboardKey.digit2) action = () => show(LarderPage.blogs);
+    if (ctrl && key == LogicalKeyboardKey.digit2 && library.ranking != null) {
+      action = () => show(LarderPage.picks);
+    }
+    if (ctrl && key == LogicalKeyboardKey.digit3) action = () => show(LarderPage.blogs);
     if (ctrl && key == LogicalKeyboardKey.keyQ) action = quit;
     if (key == LogicalKeyboardKey.f11) action = window.toggleFullscreen;
     if (key == LogicalKeyboardKey.escape) {

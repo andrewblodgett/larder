@@ -66,4 +66,23 @@ void main() {
       isTrue,
     );
   });
+
+  test('with scores, the higher score first, ties newest first', () {
+    final blogs = [blog(1, 'A', lastDay: 9), blog(2, 'B', lastDay: 1), blog(3, 'C', lastDay: 5)];
+    final order = HomeOrder.take(blogs, scores: {1: 0.2, 2: 0.6, 3: 0.2}, now: now);
+    expect(titles(order.arrange(blogs)), ['B', 'A', 'C']);
+  });
+
+  test('a Quiet blog with a post sure enough comes through, in its place', () {
+    final blogs = [blog(1, 'A', lastDay: 9), blog(2, 'Quiet', lastDay: 1, level: Level.quiet)];
+    final order = HomeOrder.take(
+      blogs,
+      scores: {1: 0.2, 2: 0.9},
+      throughQuiet: {
+        2: {42},
+      },
+      now: now,
+    );
+    expect(titles(order.arrange(blogs)), ['Quiet', 'A']);
+  });
 }

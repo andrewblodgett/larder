@@ -42,11 +42,12 @@ class TopBar extends StatelessWidget {
               children: [
                 const SizedBox(width: 12),
                 for (final page in LarderPage.values)
-                  BarTab(
-                    label: page.title,
-                    selected: app.page == page,
-                    onTap: () => app.show(page),
-                  ),
+                  if (page != LarderPage.picks || app.library.ranking != null)
+                    BarTab(
+                      label: page.title,
+                      selected: app.page == page,
+                      onTap: () => app.show(page),
+                    ),
                 const Spacer(),
                 if (app.library.refreshing)
                   Text(

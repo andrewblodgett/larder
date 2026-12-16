@@ -1,0 +1,156 @@
+import 'dart:math' as math;
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:larder/core/counts.dart';
+import 'package:larder/core/read_time.dart';
+import 'package:larder/core/store.dart';
+import 'package:larder/core/value.dart';
+
+final _seen = DateTime.utc(2026, 11, 1);
+final _readTime = ReadTimeModel.prior();
+
+/// A post of [words] words, opened [wait] after it arrived (or never), read
+/// to [depth] for [minutes] minutes.
+PostHistory history({
+  int id = 1,
+  int words = 1000,
+  Duration? wait,
+  double depth = 0,
+  double minutes = 0,
+  double? stars,
+  List<int> shownAt = const [],
+}) => PostHistory(
+  postId: id,
+  blogId: 1,
+  title: 'Post $id',
+  published: _seen,
+  firstSeen: _seen,
+  words: words,
+  counts: ContentCounts.none,
+  firstOpen: wait == null ? null : _seen.add(wait),
+  depth: depth,
+  activeTime: Duration(milliseconds: (minutes * 60000).round()),
+  stars: stars,
+  impressions: [for (final place in shownAt) (place: place, at: _seen)],
+);
+
+/// Minutes the prior read time model expects for [words] words.
+double expectedMinutes(int words) =>
+    _readTime.estimate(words: words, counts: ContentCounts.none, blogId: 1).inMilliseconds / 60000;
+
+void main() {
+  test('stars and the 0 to 1 scale', () {
+    expect(starsToValue(0.5), 0);
+    expect(starsToValue(5), 1);
+    expect(valueToStars(starsToValue(3.5)), 3.5);
+    expect(valueToStars(0.52), 3); // 2.84 stars
+    expect(valueToStars(-1), 0.5);
+  });
+
+  test('behaviour: completion, dwell capped at 1.5 times the estimate, eagerness', () {
+    final t = expectedMinutes(1000);
+    final b = Behaviour.of(
+      history(wait: const Duration(days: 3), depth: 0.8, minutes: t * 3),
+      _readTime,
+      const Duration(days: 3),
+    );
+    expect(b.completion, 0.8);
+    expect(b.dwell, 1);
+    expect(b.eagerness, closeTo(math.exp(-1), 1e-9));
+    final half = Behaviour.of(
+      history(wait: Duration.zero, minutes: t * 0.75),
+      _readTime,
+      const Duration(days: 3),
+    );
+    expect(half.dwell, closeTo(0.5, 1e-3));
+    expect(half.eagerness, 1);
+  });
+
+  test('too few ratings: the prior', () {
+    final few = [
+      for (var i = 0; i < minimumRatedForFit - 1; i++)
+        history(id: i, wait: Duration.zero, depth: 1, stars: 4),
+    ];
+    expect(BehaviourModel.fit(few, _readTime), same(BehaviourModel.prior));
+  });
+
+  test('recovers how reading predicts ratings, and the time scale', () {
+    final random = math.Random(5);
+    final t = expectedMinutes(1000);
+    final posts = <PostHistory>[];
+    for (var i = 0; i < 300; i++) {
+      final depth = random.nextDouble();
+      final dwellRatio = random.nextDouble() * 1.5;
+      final waitDays = random.nextDouble() * 4;
+      final value =
+          0.1 +
+          0.6 * depth +
+          0.2 * (dwellRatio / 1.5) +
+          0.1 * math.exp(-waitDays / 1) +
+          (random.nextDouble() - 0.5) * 0.1;
+      posts.add(
+        history(
+          id: i,
+          wait: Duration(minutes: (waitDays * 1440).round()),
+          depth: depth,
+          minutes: dwellRatio * t,
+          // Real ratings are half stars.
+          stars: valueToStars(value),
+        ),
+      );
+    }
+    final model = BehaviourModel.fit(posts, _readTime);
+    expect(model.tau, const Duration(days: 1));
+    expect(model.weights[1], closeTo(0.6, 0.05));
+    expect(model.weights[2], closeTo(0.2, 0.05));
+    expect(model.weights[3], closeTo(0.1, 0.05));
+    // Noise of 0.1 wide uniform (variance 0.1²/12) plus rounding.
+    expect(model.variance, closeTo(0.1 * 0.1 / 12 + ratingVariance, 0.0015));
+    expect(BehaviourModel.fromJson(model.toJson()).weights, model.weights);
+  });
+
+  test('examination falls with the row, relative to the top, never rising', () {
+    final random = math.Random(2);
+    final posts = <PostHistory>[];
+    var id = 0;
+    for (var visit = 0; visit < 200; visit++) {
+      for (var place = 0; place < 15; place++) {
+        final opened = random.nextDouble() < 0.4 / (1 + place);
+        posts.add(history(id: id++, wait: opened ? Duration.zero : null, shownAt: [place]));
+      }
+    }
+    final examination = Examination.fit(posts);
+    expect(examination.at(0), 1);
+    expect(examination.at(1), closeTo(0.5, 0.15));
+    expect(examination.at(14), lessThan(0.2));
+    for (var place = 1; place < 30; place++) {
+      expect(examination.at(place), lessThanOrEqualTo(examination.at(place - 1)));
+    }
+    expect(Examination.fit(const []).at(10), 1);
+  });
+
+  test('latent values: ratings dominate, skips are weak zeros', () {
+    final values = latentValues(
+      [
+        history(id: 1, wait: Duration.zero, depth: 1, minutes: 5, stars: 5),
+        history(id: 2, wait: Duration.zero, depth: 0.5, minutes: 2),
+        history(id: 3, shownAt: [0]),
+        history(id: 4, shownAt: [25]),
+        history(id: 5, stars: 2),
+      ],
+      BehaviourModel.prior,
+      const Examination([1, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.1]),
+      _readTime,
+    );
+    final byId = {for (final v in values) v.postId: v};
+    expect(byId[1]!.value, closeTo(1, 0.02));
+    expect(byId[1]!.variance, lessThan(ratingVariance));
+    expect(byId[1]!.source, ValueSource.rated);
+    expect(byId[2]!.variance, BehaviourModel.prior.variance);
+    expect(byId[2]!.source, ValueSource.read);
+    expect(byId[3]!.value, 0);
+    expect(byId[3]!.variance, BehaviourModel.prior.variance);
+    expect(byId[4]!.variance, closeTo(BehaviourModel.prior.variance / 0.1, 1e-12));
+    expect(byId[5]!.value, starsToValue(2));
+  });
+}

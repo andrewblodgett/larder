@@ -9,6 +9,7 @@ import 'blog_page.dart';
 import 'blogs_page.dart';
 import 'home_page.dart';
 import 'look.dart';
+import 'picks_page.dart';
 import 'reader/reader_page.dart';
 import 'subscribe_sheet.dart';
 import 'top_bar.dart';
@@ -73,6 +74,7 @@ class _Content extends StatelessWidget {
                 covered: app.blogPage != null || app.reading != null,
                 child: switch (app.page) {
                   LarderPage.home => HomePage(key: const ValueKey('home'), app: app),
+                  LarderPage.picks => PicksPage(key: const ValueKey('picks'), app: app),
                   LarderPage.blogs => BlogsPage(key: const ValueKey('blogs'), app: app),
                 },
               ),

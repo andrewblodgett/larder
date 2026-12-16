@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:larder/core/counts.dart';
@@ -222,6 +223,79 @@ void main() {
     });
   });
 
+  group('embeddings', () {
+    Float32List vector(List<double> values) => Float32List.fromList(values);
+
+    test('posts wait to be embedded, newest first, until embedded by that model', () {
+      store.addBlog(
+        feedUrl,
+        feed([
+          post('old', published: now.subtract(const Duration(days: 2))),
+          post('new', published: now.subtract(const Duration(days: 1))),
+        ]),
+        now: now,
+      );
+      final waiting = store.unembeddedPosts('m1');
+      expect([for (final p in waiting) p.title], hasLength(2));
+      final newest = waiting.first.id;
+      expect(newest, allPosts().first.id);
+      store.saveEmbedding(newest, 'm1', title: vector([1, 0]), body: vector([0, 1]));
+      expect(store.unembeddedPosts('m1').map((p) => p.id), isNot(contains(newest)));
+      // A different model starts afresh.
+      expect(store.unembeddedPosts('m2'), hasLength(2));
+      final stored = store.embeddings('m1')[newest]!;
+      expect(stored.title, [1, 0]);
+      expect(stored.body, [0, 1]);
+      expect(store.embeddings('m2'), isEmpty);
+    });
+
+    test('a failed post is not tried again, and has no vectors', () {
+      store.addBlog(feedUrl, feed([post('a')]), now: now);
+      final id = allPosts().single.id;
+      store.saveEmbedding(id, 'm1');
+      expect(store.unembeddedPosts('m1'), isEmpty);
+      expect(store.embeddings('m1'), isEmpty);
+    });
+
+    test('a post is embedded again only when its text changes', () {
+      final blog = store.addBlog(feedUrl, feed([post('a', html: '<p>one</p>')]), now: now);
+      final id = allPosts().single.id;
+      store.saveEmbedding(id, 'm1', title: vector([1]), body: vector([1]));
+      store.savePosts(blog, [post('a', html: '<p>one</p>')], now: now);
+      expect(store.unembeddedPosts('m1'), isEmpty);
+      store.savePosts(blog, [post('a', html: '<p>one, edited</p>')], now: now);
+      expect(store.unembeddedPosts('m1').single.id, id);
+    });
+  });
+
+  test('histories gather each post\'s opens, reading, rating and impressions', () {
+    store.addBlog(feedUrl, feed([post('a'), post('b'), post('c')]), now: now);
+    final [a, b, _] = allPosts();
+    store
+      ..recordImpression(a.id, 0, at: now)
+      ..recordImpression(a.id, 3, at: now.add(const Duration(hours: 1)))
+      ..recordOpen(a.id, at: now.add(const Duration(hours: 2)))
+      ..recordOpen(a.id, at: now.add(const Duration(hours: 5)))
+      ..recordDepth(a.id, 0.4)
+      ..recordDepth(a.id, 0.9)
+      ..recordDwell(a.id, const Duration(seconds: 30))
+      ..recordDwell(a.id, const Duration(seconds: 45))
+      ..setRating(a.id, 4.5)
+      ..recordImpression(b.id, 1, at: now);
+    final byId = {for (final h in store.histories()) h.postId: h};
+    expect(byId.keys, unorderedEquals([a.id, b.id]));
+    final ha = byId[a.id]!;
+    expect(ha.firstOpen, now.add(const Duration(hours: 2)));
+    expect(ha.depth, 0.9);
+    expect(ha.activeTime, const Duration(seconds: 75));
+    expect(ha.stars, 4.5);
+    expect([for (final i in ha.impressions) i.place], [0, 3]);
+    final hb = byId[b.id]!;
+    expect(hb.firstOpen, isNull);
+    expect(hb.stars, isNull);
+    expect(hb.activeTime, Duration.zero);
+  });
+
   test('a version 1 file is upgraded, its posts left to be counted', () {
     final folder = Directory.systemTemp.createTempSync('larder_store');
     final path = '${folder.path}/larder.db';
@@ -231,11 +305,13 @@ void main() {
     final raw = sqlite3.open(path)
       ..execute('DROP INDEX events_by_kind')
       ..execute('ALTER TABLE posts DROP COLUMN counted')
+      ..execute('ALTER TABLE posts DROP COLUMN embedded_with')
       ..userVersion = 1;
     raw.close();
 
     final upgraded = Store.open(path);
     expect(upgraded.uncountedPosts(), hasLength(1));
+    expect(upgraded.unembeddedPosts('m1'), hasLength(1));
     upgraded.close();
     final check = sqlite3.open(path);
     expect(check.userVersion, schemaVersion);

@@ -1,7 +1,9 @@
 /// Home: every blog you follow, each with its newest few posts (PLAN.md §4).
 ///
-/// Blogs are in Home's order (see core/home.dart): pinned first, then by when
-/// they last posted, held still while you look. Quiet blogs are not here.
+/// Blogs are in Home's order (see core/home.dart): pinned first, then by the
+/// ranker's score (by when they last posted, until it has enough to go on),
+/// held still while you look. Quiet blogs are not here, except for a post the
+/// ranker expects you to like a lot.
 /// Clicking a post reads it; clicking a blog's name opens its page.
 ///
 /// It also notes which rows you have seen, and in which place (an
@@ -89,7 +91,7 @@ class _HomePageState extends State<HomePage> {
       if (library.blogs.isEmpty) return EmptyPage(app: app);
       final shown = [
         for (final blog in library.home)
-          if (library.latest[blog.id] case final posts? when posts.isNotEmpty) (blog, posts),
+          if (library.homePostsOf(blog) case final posts when posts.isNotEmpty) (blog, posts),
       ];
       if (shown.isEmpty) return const _NothingOnHome();
       _rows = [for (final (_, posts) in shown) ...posts];

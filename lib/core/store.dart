@@ -7,14 +7,17 @@
 /// so the file never needs a migration just to add them.
 library;
 
+import 'dart:typed_data';
+
 import 'package:sqlite3/sqlite3.dart';
 
 import 'counts.dart';
+import 'features.dart';
 import 'feed.dart';
 import 'text.dart';
 
 /// Bumped whenever the schema changes; [Store] upgrades older files step by step.
-const schemaVersion = 2;
+const schemaVersion = 3;
 
 /// How a blog is treated on Home, on top of the order (PLAN.md §4).
 enum Level {
@@ -199,6 +202,12 @@ class Store {
       ''');
       _db.userVersion = 2;
     }
+    if (_db.userVersion < 3) {
+      // Which model a post's embeddings came from (null: not embedded yet), so
+      // a new model embeds everything again rather than mixing two spaces.
+      _db.execute('ALTER TABLE posts ADD COLUMN embedded_with TEXT');
+      _db.userVersion = 3;
+    }
   }
 
   // --- blogs ---
@@ -317,7 +326,11 @@ class Store {
         word_count = excluded.word_count,
         picture_count = excluded.picture_count, table_count = excluded.table_count,
         equation_count = excluded.equation_count, code_count = excluded.code_count,
-        counted = excluded.counted
+        counted = excluded.counted,
+        -- Every refresh saves the whole feed again; only a post whose text
+        -- changed needs embedding again. (SET reads the row as it was.)
+        embedded_with = CASE WHEN posts.html = excluded.html AND posts.title = excluded.title
+                             THEN posts.embedded_with END
     ''');
     _db.execute('BEGIN');
     try {
@@ -376,6 +389,29 @@ class Store {
     }
     return latest;
   }
+
+  /// The posts with [ids], in that order (any since deleted left out).
+  List<Post> postsWithIds(List<int> ids) {
+    if (ids.isEmpty) return const [];
+    // Ids are ints, so joining them into the query is safe.
+    final byId = {
+      for (final post in _posts('WHERE posts.id IN (${ids.join(',')})', const [])) post.id: post,
+    };
+    return [for (final id in ids) ?byId[id]];
+  }
+
+  /// Ids of posts published since [since] that you have not opened.
+  List<int> unreadSince(DateTime since) => [
+    for (final row in _db.select(
+      '''
+      SELECT id FROM posts WHERE published >= ? AND NOT EXISTS (
+        SELECT 1 FROM events WHERE events.post_id = posts.id AND events.kind = 'open'
+      )
+      ''',
+      [since.millisecondsSinceEpoch],
+    ))
+      row['id'] as int,
+  ];
 
   Post? post(int postId) => _posts('WHERE posts.id = ?', [postId]).firstOrNull;
 
@@ -440,6 +476,66 @@ class Store {
       _db.execute('ROLLBACK');
       rethrow;
     }
+  }
+
+  // --- what posts are about ---
+
+  /// Posts not yet embedded by [model], newest first.
+  List<({int id, String title, String html})> unembeddedPosts(String model, {int limit = 8}) => [
+    for (final row in _db.select(
+      'SELECT id, title, html FROM posts WHERE embedded_with IS NOT ? '
+      'ORDER BY published DESC LIMIT ?',
+      [model, limit],
+    ))
+      (id: row['id'] as int, title: row['title'] as String, html: row['html'] as String),
+  ];
+
+  /// Keeps [postId]'s vectors, made by [model]. A post whose embedding failed
+  /// is saved with none, so it is not tried again until the model changes.
+  void saveEmbedding(int postId, String model, {Float32List? title, Float32List? body}) =>
+      _db.execute(
+        'UPDATE posts SET title_embedding = ?, body_embedding = ?, embedded_with = ? WHERE id = ?',
+        [_bytes(title), _bytes(body), model, postId],
+      );
+
+  /// Every post's vectors from [model], by post id. Posts without them are left
+  /// out; a post with a title but no body has a null body.
+  Map<int, ({Float32List title, Float32List? body})> embeddings(String model) => {
+    for (final row in _db.select(
+      'SELECT id, title_embedding, body_embedding FROM posts '
+      'WHERE embedded_with = ? AND title_embedding IS NOT NULL',
+      [model],
+    ))
+      row['id'] as int: (
+        title: _floats(row['title_embedding'])!,
+        body: _floats(row['body_embedding']),
+      ),
+  };
+
+  /// What the ranker needs about posts: every post, or those in [ids], with
+  /// their vectors from [model] when there is one.
+  List<PostFacts> postFacts({String? model, Iterable<int>? ids}) {
+    if (ids != null && ids.isEmpty) return const [];
+    // Ids are ints, so joining them into the query is safe.
+    final where = ids == null ? '' : 'WHERE posts.id IN (${ids.join(',')})';
+    return [
+      for (final row in _db.select(
+        'SELECT id, feed_id, title, word_count, first_seen, '
+        'CASE WHEN embedded_with = ? THEN title_embedding END AS title_vector, '
+        'CASE WHEN embedded_with = ? THEN body_embedding END AS body_vector '
+        'FROM posts $where',
+        [model, model],
+      ))
+        PostFacts(
+          id: row['id'] as int,
+          blogId: row['feed_id'] as int,
+          title: row['title'] as String,
+          words: row['word_count'] as int,
+          firstSeen: _time(row['first_seen'])!,
+          titleVector: _floats(row['title_vector']),
+          bodyVector: _floats(row['body_vector']),
+        ),
+    ];
   }
 
   // --- what you do ---
@@ -519,6 +615,52 @@ class Store {
       ),
   ];
 
+  /// Everything you did with each post you did anything with: what the ranker
+  /// learns from (PLAN.md §5).
+  List<PostHistory> histories() {
+    final impressions = <int, List<({int place, DateTime at})>>{};
+    for (final row in _db.select(
+      "SELECT post_id, value, at FROM events WHERE kind = 'impression' ORDER BY at",
+    )) {
+      (impressions[row['post_id'] as int] ??= []).add((
+        place: (row['value'] as num).round(),
+        at: _time(row['at'])!,
+      ));
+    }
+    return [
+      for (final row in _db.select('''
+        SELECT posts.id, posts.feed_id, posts.title, posts.published, posts.first_seen,
+               posts.word_count, posts.picture_count, posts.table_count,
+               posts.equation_count, posts.code_count, ratings.stars,
+               MIN(CASE WHEN events.kind = 'open' THEN events.at END) AS first_open,
+               MAX(CASE WHEN events.kind = 'depth' THEN events.value END) AS depth,
+               SUM(CASE WHEN events.kind = 'dwell' THEN events.value END) AS seconds
+        FROM posts JOIN events ON events.post_id = posts.id
+        LEFT JOIN ratings ON ratings.post_id = posts.id
+        GROUP BY posts.id
+      '''))
+        PostHistory(
+          postId: row['id'] as int,
+          blogId: row['feed_id'] as int,
+          title: row['title'] as String,
+          published: _time(row['published'])!,
+          firstSeen: _time(row['first_seen'])!,
+          words: row['word_count'] as int,
+          counts: ContentCounts(
+            pictures: row['picture_count'] as int,
+            tables: row['table_count'] as int,
+            equations: row['equation_count'] as int,
+            code: row['code_count'] as int,
+          ),
+          firstOpen: _time(row['first_open']),
+          depth: (row['depth'] as num? ?? 0).toDouble(),
+          activeTime: Duration(milliseconds: ((row['seconds'] as num? ?? 0) * 1000).round()),
+          stars: (row['stars'] as num?)?.toDouble(),
+          impressions: impressions[row['id'] as int] ?? const [],
+        ),
+    ];
+  }
+
   /// For each blog, how many posts it published since [since] and how many of
   /// those you opened.
   Map<int, ({int published, int opened})> readingByBlog(DateTime since) => {
@@ -580,6 +722,13 @@ class Store {
 DateTime? _time(Object? millis) =>
     millis == null ? null : DateTime.fromMillisecondsSinceEpoch(millis as int, isUtc: true);
 
+/// A vector as stored: its float32 bytes, little-endian as on every machine
+/// Larder runs on.
+Uint8List? _bytes(Float32List? vector) => vector == null ? null : Uint8List.sublistView(vector);
+
+Float32List? _floats(Object? blob) =>
+    blob == null ? null : Float32List.view(Uint8List.fromList(blob as List<int>).buffer);
+
 Uri? _uri(Object? text) => text == null ? null : Uri.tryParse(text as String);
 
 /// What you did with one post, as the read time model sees it.
@@ -603,4 +752,47 @@ class ReadingRecord {
 
   /// Time spent actively reading it, every session together.
   final Duration activeTime;
+}
+
+/// What you did with one post, for the ranker.
+class PostHistory {
+  const PostHistory({
+    required this.postId,
+    required this.blogId,
+    required this.title,
+    required this.published,
+    required this.firstSeen,
+    required this.words,
+    required this.counts,
+    required this.firstOpen,
+    required this.depth,
+    required this.activeTime,
+    required this.stars,
+    required this.impressions,
+  });
+
+  final int postId;
+  final int blogId;
+  final String title;
+  final DateTime published;
+
+  /// When Larder first saw it: the first refresh after it was published, or
+  /// when you subscribed.
+  final DateTime firstSeen;
+  final int words;
+  final ContentCounts counts;
+
+  /// When you first opened it, or null if you never did.
+  final DateTime? firstOpen;
+
+  /// The farthest you got, 0 to 1.
+  final double depth;
+  final Duration activeTime;
+
+  /// Your rating, or null.
+  final double? stars;
+
+  /// Each time its row was on screen on Home: the row's place (0 at the top)
+  /// and when, oldest first.
+  final List<({int place, DateTime at})> impressions;
 }

@@ -1,5 +1,6 @@
-// Fills a Larder database with made-up blogs and posts, to look at the
-// interface without subscribing to anything:
+// Fills a Larder database with made-up blogs and posts, and two months of
+// made-up reading for the ranker to learn from, to look at the interface
+// without subscribing to anything:
 //
 //     XDG_DATA_HOME=/tmp/larder-demo dart run tool/seed_demo.dart
 //     XDG_DATA_HOME=/tmp/larder-demo build/linux/x64/debug/bundle/larder
@@ -72,6 +73,7 @@ void main() {
       }
     }
   }
+  _addHistory(store, now);
   // The reader's test posts (test/fixtures), each marked up the way one
   // publishing tool does it. Their pictures point at made-up addresses, so
   // they show how a picture that cannot load looks.
@@ -89,6 +91,48 @@ void main() {
     ),
   );
   store.close();
+}
+
+/// Older posts for each blog, seen on Home over two months: Field Notes and
+/// Numerical Afternoons read through and rated well, Alice's read now and
+/// then, the link roundups passed over. Enough for the ranker (PLAN.md §5,
+/// "Cold start"), so Picks shows and the blog pages have notes.
+void _addHistory(Store store, DateTime now) {
+  const subjects = ['the liver', 'sleep', 'eigenvalues', 'compost', 'prices', 'memory'];
+  const forms = ['Notes on', 'Against', 'A second look at', 'What I got wrong about'];
+  for (final blog in store.blogs()) {
+    final backlog = [
+      for (var i = 0; i < 16; i++)
+        ParsedPost(
+          guid: 'old $i',
+          title: blog.title == 'Weekly Link Roundup'
+              ? 'Links ${48 - i}'
+              : '${forms[i % forms.length]} ${subjects[(i + blog.id) % subjects.length]}',
+          url: null,
+          published: now.subtract(Duration(days: 4 + i * 4)),
+          html: '<p>${'word ' * (400 + 150 * i)}</p>',
+        ),
+    ];
+    store.savePosts(blog.id, backlog, now: now.subtract(const Duration(days: 70)));
+    final (opens, stars) = switch (blog.title) {
+      'Field Notes on Everything' || 'Numerical Afternoons' => (1.0, 4.5),
+      'Alice Reads Papers' => (0.4, 3.0),
+      _ => (0.0, 0.0),
+    };
+    final titles = {for (final post in backlog) post.title};
+    final older = store.postsOf(blog.id).where((post) => titles.contains(post.title));
+    for (final (i, post) in older.indexed) {
+      final shown = post.published.add(const Duration(hours: 3));
+      store.recordImpression(post.id, i % 8, at: shown);
+      if (i % 10 >= opens * 10) continue;
+      final opened = shown.add(const Duration(minutes: 20));
+      store
+        ..recordOpen(post.id, at: opened)
+        ..recordDepth(post.id, 1, at: opened)
+        ..recordDwell(post.id, Duration(seconds: post.wordCount ~/ 4), at: opened);
+      if (i.isEven) store.setRating(post.id, stars - (i % 4 == 0 ? 0 : 1), at: opened);
+    }
+  }
 }
 
 ParsedPost _fixturePost(File file, DateTime published) {

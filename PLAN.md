@@ -4,7 +4,7 @@ Larder is a personal feed reader for Linux (Pop!_OS, COSMIC), written in Dart/Fl
 same shape as `minimalist_journal`. Design goals come from Dynomight's "Feed readers
 have colossal screaming design issues" (Dec 2026).
 
-Status: milestones 1 to 4 done (see §9). Leave comments inline (e.g. `> FEEDBACK: ...`) anywhere.
+Status: milestones 1 to 5 done (see §9). Leave comments inline (e.g. `> FEEDBACK: ...`) anywhere.
 
 ---
 
@@ -379,9 +379,55 @@ link resolves, and every footnote reference finds its footnote.
      sometimes, Rarely read, and Not posting lately, by the share of the last 90
      days' posts you opened, smoothed with a Beta(1, 3) prior: (opened + 1) /
      (published + 4), cut at 0.5 and 0.15.
-5. **Ranker.** Embeddings and PCA, the latent-value combination, Bayesian regression
+5. ✅ **Ranker.** Embeddings and PCA, the latent-value combination, Bayesian regression
    with evidence tuning, held-out evaluation, blog scores, reasons, Picks with
-   Thompson sampling.
+   Thompson sampling. As built:
+   - The model is the journal's gte-small, fetched and checked by
+     `tool/build_search_model.dart` (CI runs it; CMake installs it as
+     `data/search-model`). Two long-lived isolates embed the title and the first
+     four passages, newest posts first; a post is embedded again only if its text
+     changes, and everything again if the model does. Without the model Larder
+     ranks without content features. All-MiniLM was not compared on posts (no
+     network for the weights here); gte-small stays.
+   - Latent values as above. Reading's weights come from ridge regression on
+     rated posts (at least 10), pulled toward the defaults, with τ and the pull
+     chosen by leave-one-out error; until then σ_ẽ = 0.25. Δ for eagerness runs
+     from when Larder first saw the post. Click-through by row is pooled into
+     widening bands and kept non-increasing.
+   - Each judged post counts with weight 1 / (σ² + Var(v̂)) rather than
+     1 / Var(v̂): σ² is how far any post falls from what its features predict,
+     so a rating counts more than reading, but not sixty times more.
+   - σ², σ_b² and α come from grids by the exact evidence, searched by
+     coordinate ascent (each in turn, until none moves) rather than MacKay's
+     fixed-point updates: as robust, and as cheap with XᵀWX cached per σ².
+   - PCA uses the 3,000 newest posts and drops components under 1% of the
+     first's variance. Neighbours are the 10 most similar of the 2,000 newest
+     judged posts, weighted by similarity and 1 / (Var + 0.05); a post is never
+     its own neighbour. "Paywall" became an excerpt flag (under 150 words in the
+     feed); a series is a title that, without its numbers and dates, three
+     posts of one blog share.
+   - Held-out check: the last 14 days' posts, scored by Spearman's ρ on ratings
+     and by how often an opened post is predicted above a skipped one. The model
+     with content features must beat the one without them, which is used
+     otherwise. Every fit, with its report, goes in the fits table; the Numbers
+     page to show them is left for later.
+   - τ_home is chosen from 1 to 90 days by how well a post's claim (value ×
+     exp(−age/τ)) when shown on Home separated the rows you opened from those you
+     passed over. A blog's score counts only unread posts.
+   - Cold start: at least 50 posts with a value, 10 of them opened.
+   - Quiet blogs come through with a post predicted at least 4★, and Home shows
+     only that post of theirs.
+   - Picks: up to 12 unread posts from the last 30 days, at most 2 a blog, Quiet
+     blogs included, drawn again whenever Home's order is taken, and only posts
+     drawn above an average post, so a short list is not padded.
+   - The blog page shows ≈ stars under each unread post. At 3★ or more it adds
+     the part that raised the prediction most, at 2★ or less the part that
+     lowered it most, when one stands out. The direction follows the stars, not
+     the average post, which sits low on the star scale because every post
+     passed over counts as half a star.
+   - A fit at years-of-use scale (10,000 posts, 3,000 judged, 100 blogs) takes
+     6 s on one background core (`tool/benchmark_ranker.dart`); a prediction
+     takes 0.5 ms.
 6. **Polish.** Scheme handler + bookmarklet, meaning search, Continue tab,
    `install.sh`, CI release.
 
@@ -397,4 +443,5 @@ you a reader worth using while that data accumulates.
 2. ~~**Rating UI.**~~ Answered: at the end of the article only.
 3. ~~**Read styling.**~~ Settled in milestone 3: a slight dim (the title in the
    secondary text color).
-4. **Picks size and cap.** Is 10 to 15 posts with at most 2 per blog right?
+4. **Picks size and cap.** Built as 12 with at most 2 per blog. Right once you
+   have used it?
