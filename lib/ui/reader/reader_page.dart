@@ -6,7 +6,9 @@
 ///
 /// It remembers where you stopped: the block at the top of the window and how
 /// far into it, saved a moment after you stop scrolling and when you leave,
-/// so coming back (even after the window changed width) puts you there.
+/// so coming back (even after the window changed width) puts you there. While
+/// pictures above that spot are still arriving and changing the page's height,
+/// the view stays on the spot until you scroll yourself.
 ///
 ///     Esc        back to the list (or close a footnote or picture)
 ///     Space, Page Down / Shift+Space, Page Up      a screen down / up
@@ -77,7 +79,15 @@ class _ReaderPageState extends State<ReaderPage> {
   _OpenNote? _note;
   Timer? _noteTimer;
   (Picture, PictureData)? _fullPicture;
+
+  /// Where you are, kept up to date as you scroll, so leaving can save it
+  /// without asking the (by then dismantled) page.
+  ({int block, double fraction})? _position;
   Timer? _saveTimer;
+
+  /// The spot being returned to, held while the page is still settling.
+  /// Cleared once you scroll yourself.
+  ({int block, double fraction})? _held;
 
   Store get _store => widget.app.library.store;
   Uri get _postUrl => widget.post.url ?? Uri.parse('https://localhost/');
@@ -99,7 +109,8 @@ class _ReaderPageState extends State<ReaderPage> {
         _document = document;
         _blockKeys = [for (var i = 0; i < document.blocks.length; i++) GlobalKey()];
       });
-      WidgetsBinding.instance.addPostFrameCallback((_) => _restorePosition());
+      _held = _store.position(widget.post.id);
+      WidgetsBinding.instance.addPostFrameCallback((_) => _returnToHeld());
     } on Object catch (error) {
       if (mounted) setState(() => _error = '$error');
     }
@@ -107,8 +118,8 @@ class _ReaderPageState extends State<ReaderPage> {
 
   @override
   void dispose() {
-    _savePosition();
     _saveTimer?.cancel();
+    _writePosition();
     _noteTimer?.cancel();
     _scroll.dispose();
     _focus.dispose();
@@ -126,35 +137,52 @@ class _ReaderPageState extends State<ReaderPage> {
     return (top: box.localToGlobal(Offset.zero, ancestor: content).dy, height: box.size.height);
   }
 
-  void _restorePosition() {
-    final saved = _store.position(widget.post.id);
-    if (saved == null || !_scroll.hasClients) return;
-    final box = _blockBox(saved.block);
+  /// Scrolls to the held spot, if there is one. Called after the first frame
+  /// and again whenever the page's height changes while the spot is held.
+  void _returnToHeld() {
+    final held = _held;
+    if (held == null || !mounted || !_scroll.hasClients) return;
+    final box = _blockBox(held.block);
     if (box == null) return;
-    final target = box.top + saved.fraction * box.height;
-    _scroll.jumpTo(target.clamp(0, _scroll.position.maxScrollExtent));
+    final target = (box.top + held.fraction * box.height).clamp(
+      0.0,
+      _scroll.position.maxScrollExtent,
+    );
+    if ((target - _scroll.offset).abs() > 0.5) _scroll.jumpTo(target);
   }
 
-  void _scheduleSave() {
-    _saveTimer?.cancel();
-    _saveTimer = Timer(const Duration(seconds: 1), _savePosition);
-  }
+  /// You scrolled (or pressed a key, or clicked a link): the page is yours.
+  void _letGo() => _held = null;
 
-  void _savePosition() {
-    if (_document == null || !_scroll.hasClients) return;
+  /// The block at the top of the window and how far into it.
+  ({int block, double fraction})? _currentPosition() {
+    if (!_scroll.hasClients) return null;
     final offset = _scroll.offset;
     for (var i = 0; i < _blockKeys.length; i++) {
       final box = _blockBox(i);
       if (box == null) continue;
       if (box.top + box.height > offset) {
         final fraction = box.height == 0 ? 0.0 : ((offset - box.top) / box.height).clamp(0.0, 1.0);
-        _store.savePosition(widget.post.id, block: i, fraction: fraction);
-        return;
+        return (block: i, fraction: fraction);
       }
     }
+    return null;
+  }
+
+  void _scrolled() {
+    _position = _held ?? _currentPosition() ?? _position;
+    _saveTimer?.cancel();
+    _saveTimer = Timer(const Duration(seconds: 1), _writePosition);
+  }
+
+  void _writePosition() {
+    final position = _position;
+    if (position == null) return;
+    _store.savePosition(widget.post.id, block: position.block, fraction: position.fraction);
   }
 
   void _scrollToBlock(int index) {
+    _letGo();
     final box = _blockBox(index);
     if (box == null || !_scroll.hasClients) return;
     _scroll.animateTo(
@@ -174,6 +202,17 @@ class _ReaderPageState extends State<ReaderPage> {
       if (block != null) {
         _closeNote();
         _scrollToBlock(block);
+        return;
+      }
+      // "#" and "#top" mean the top of the page, which the post has no id for.
+      if ((anchor.isEmpty || anchor == 'top') && _scroll.hasClients) {
+        _closeNote();
+        _letGo();
+        _scroll.animateTo(
+          0,
+          duration: const Duration(milliseconds: 280),
+          curve: Curves.easeOutCubic,
+        );
         return;
       }
     }
@@ -205,7 +244,14 @@ class _ReaderPageState extends State<ReaderPage> {
 
   void _closeNote() {
     _noteTimer?.cancel();
-    if (_note != null && mounted) setState(() => _note = null);
+    // A link under the pointer in the popover never hears the pointer leave,
+    // because the popover goes first, so its status line goes too.
+    if (_note != null && mounted) {
+      setState(() {
+        _note = null;
+        _hoveredLink = null;
+      });
+    }
   }
 
   Future<void> _showPicture(Picture picture) async {
@@ -238,7 +284,8 @@ class _ReaderPageState extends State<ReaderPage> {
       if (url != null) openInBrowser(url);
       return KeyEventResult.handled;
     }
-    if (!_scroll.hasClients) return KeyEventResult.ignored;
+    // The page is hidden behind a full-window picture: nothing to scroll.
+    if (_fullPicture != null || !_scroll.hasClients) return KeyEventResult.ignored;
     final page = _scroll.position.viewportDimension * 0.88;
     final shift = keyboard.isShiftPressed;
     final double? by = switch (key) {
@@ -252,6 +299,7 @@ class _ReaderPageState extends State<ReaderPage> {
       _ => null,
     };
     if (by == null) return KeyEventResult.ignored;
+    _letGo();
     final position = _scroll.position;
     final target = (position.pixels + by).clamp(0.0, position.maxScrollExtent);
     widget.app.hideChrome();
@@ -315,10 +363,10 @@ class _ReaderPageState extends State<ReaderPage> {
       onNotification: (notification) {
         // Only the page's own scrolling, not a table or code block's.
         if (notification.depth == 0 && notification is ScrollUpdateNotification) {
-          if (notification.dragDetails != null || notification.scrollDelta != null) {
-            widget.app.hideChrome();
-          }
-          _scheduleSave();
+          widget.app.hideChrome();
+          // A footnote's popover would stay put while its mark moved away.
+          _closeNote();
+          _scrolled();
         }
         return false;
       },
@@ -332,35 +380,53 @@ class _ReaderPageState extends State<ReaderPage> {
               behavior: QuietScrollBehavior(hidden: widget.app.chromeHidden),
               child: child!,
             ),
-            child: SingleChildScrollView(
-              controller: _scroll,
-              child: Padding(
-                key: _contentKey,
-                padding: EdgeInsets.fromLTRB(side, 56, side, 160),
-                child: SelectableRegion(
-                  selectionControls: emptyTextSelectionControls,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Text(post.title, style: look.type.display.copyWith(fontSize: 32)),
-                      const SizedBox(height: 10),
-                      _byline(look, post),
-                      const SizedBox(height: 40),
-                      for (var i = 0; i < document.blocks.length; i++)
-                        KeyedSubtree(
-                          key: _blockKeys[i],
-                          child: BlockView(
-                            document.blocks[i],
-                            last: i == document.blocks.length - 1,
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
+            // Any wheel turn, drag or click is you taking over from the
+            // returning-to-your-spot of [_held].
+            child: Listener(
+              onPointerDown: (_) => _letGo(),
+              onPointerSignal: (_) => _letGo(),
+              onPointerPanZoomStart: (_) => _letGo(),
+              child: _scrollingPage(look, post, document, side),
             ),
           );
         },
+      ),
+    );
+  }
+
+  /// The post itself: title, byline and blocks, in a scrolling column.
+  Widget _scrollingPage(Look look, Post post, Document document, double side) {
+    return NotificationListener<SizeChangedLayoutNotification>(
+      // A picture arrived and the page grew: if returning to a spot, stay on it.
+      onNotification: (_) {
+        if (_held != null) WidgetsBinding.instance.addPostFrameCallback((_) => _returnToHeld());
+        return true;
+      },
+      child: SingleChildScrollView(
+        controller: _scroll,
+        child: SizeChangedLayoutNotifier(
+          child: Padding(
+            key: _contentKey,
+            padding: EdgeInsets.fromLTRB(side, 56, side, 160),
+            child: SelectableRegion(
+              selectionControls: emptyTextSelectionControls,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(post.title, style: look.type.display.copyWith(fontSize: 32)),
+                  const SizedBox(height: 10),
+                  _byline(look, post),
+                  const SizedBox(height: 40),
+                  for (var i = 0; i < document.blocks.length; i++)
+                    KeyedSubtree(
+                      key: _blockKeys[i],
+                      child: BlockView(document.blocks[i], last: i == document.blocks.length - 1),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -408,7 +474,7 @@ class _ReaderPageState extends State<ReaderPage> {
   }
 
   /// The footnote's popover, near its reference: below it if there is room,
-  /// else above. While pinned, a click anywhere else closes it.
+  /// else above.
   List<Widget> _popover(Look look, Document document, _OpenNote note) {
     final footnote = document.footnotes[note.ref.id];
     final stack = _stackKey.currentContext?.findRenderObject() as RenderBox?;
@@ -452,9 +518,17 @@ class _ReaderPageState extends State<ReaderPage> {
       ),
     );
     return [
+      // A click anywhere else closes a pinned note. See-through, so the click
+      // (or a wheel turn) still reaches the page underneath.
       if (note.pinned)
         Positioned.fill(
-          child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: _closeNote),
+          child: Listener(
+            behavior: HitTestBehavior.translucent,
+            // Its own mark is left to toggle it, or it would close and reopen.
+            onPointerDown: (event) {
+              if (!note.anchor.contains(event.position)) _closeNote();
+            },
+          ),
         ),
       Positioned(
         left: left,

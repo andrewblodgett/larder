@@ -291,6 +291,28 @@ void main() {
       expect(ref.label, '1');
       expect(textOf(document.footnotes[ref.id]!.blocks), contains('plain paragraph'));
     });
+
+    test('a link in a footnote to a section named "references" is kept', () {
+      final document = documentFromHtml(
+        '<p>Claim.<sup><a href="#fn1" id="fnref1">1</a></sup></p>'
+        '<ol><li id="fn1">See <a href="#references">the references</a>. '
+        '<a href="#fnref1">↩</a></li></ol>'
+        '<h2 id="references">References</h2>',
+        Uri.parse('https://example.com/post'),
+      );
+      final note = textOf(document.footnotes['fn1']!.blocks);
+      expect(note, contains('See the references.'));
+      expect(note, isNot(contains('↩')));
+    });
+
+    test('a comment before the one wrapper does not stop unwrapping', () {
+      final document = documentFromHtml(
+        '<!-- generated --><div><h2 id="a">A</h2><p>One.</p><h2 id="b">B</h2><p>Two.</p></div>',
+        Uri.parse('https://example.com/post'),
+      );
+      expect(document.blocks, hasLength(4));
+      expect(document.anchors['b'], 2);
+    });
   });
 
   group('srcset', () {

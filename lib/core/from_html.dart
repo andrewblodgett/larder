@@ -102,7 +102,9 @@ void _clean(dom.DocumentFragment root) {
 List<dom.Node> _unwrap(List<dom.Node> nodes) {
   var current = nodes;
   while (true) {
-    final meaningful = current.where((n) => n is dom.Element || (n.text ?? '').trim().isNotEmpty);
+    final meaningful = current.where(
+      (n) => n is dom.Element || (n is dom.Text && n.text.trim().isNotEmpty),
+    );
     if (meaningful.length != 1) return current;
     final only = meaningful.first;
     if (only is! dom.Element || !['div', 'article', 'section', 'main'].contains(only.localName)) {
@@ -223,12 +225,13 @@ List<dom.Node> _noteContent(dom.Element container, dom.Element ref, Uri postUrl)
     final back = href == null ? null : _fragmentWithin(href, postUrl);
     final classes = link.className.toLowerCase();
     final text = link.text.trim();
+    // Only a short link (an arrow or the note's number) is taken as a link
+    // back by its address alone; "see the references" is part of the note.
     final pointsBack =
         back != null &&
         (back == ref.id ||
             back == ref.parent?.id ||
-            back.contains('ref') ||
-            back.startsWith('footnote-anchor'));
+            (text.length <= 4 && (back.contains('ref') || back.startsWith('footnote-anchor'))));
     if (pointsBack ||
         classes.contains('backref') ||
         classes.contains('reversefootnote') ||

@@ -98,17 +98,25 @@ class _RichInlinesState extends State<RichInlines> {
       );
     }
     // Superscript and subscript are raised or lowered small text, which a
-    // TextSpan cannot do, so they are widgets (and so not links).
+    // TextSpan cannot do, so they are widgets, made clickable by hand.
     if (run.has(Marks.superscript) || run.has(Marks.subscript)) {
       final up = run.has(Marks.superscript);
       final size = widget.style.fontSize! * 0.7;
+      final Widget raised = Transform.translate(
+        offset: Offset(0, up ? -size * 0.55 : size * 0.3),
+        child: Text(run.text, style: widget.style.merge(style).copyWith(fontSize: size)),
+      );
       return WidgetSpan(
         alignment: PlaceholderAlignment.baseline,
         baseline: TextBaseline.alphabetic,
-        child: Transform.translate(
-          offset: Offset(0, up ? -size * 0.55 : size * 0.3),
-          child: Text(run.text, style: widget.style.merge(style).copyWith(fontSize: size)),
-        ),
+        child: link == null
+            ? raised
+            : MouseRegion(
+                cursor: SystemMouseCursors.click,
+                onEnter: (_) => scope.onHoverLink(link.url),
+                onExit: (_) => scope.onHoverLink(null),
+                child: GestureDetector(onTap: () => scope.onLink(link), child: raised),
+              ),
       );
     }
     if (link == null) return TextSpan(text: run.text, style: style);
