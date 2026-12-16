@@ -1,0 +1,366 @@
+# Larder: Plan
+
+Larder is a personal feed reader for Linux (Pop!_OS, COSMIC), written in Dart/Flutter in the
+same shape as `minimalist_journal`. Design goals come from Dynomight's "Feed readers
+have colossal screaming design issues" (Dec 2026).
+
+Status: draft for feedback. Leave comments inline (e.g. `> FEEDBACK: ...`) anywhere.
+
+---
+
+## 1. Principles
+
+The six laws from the essay, as they apply here:
+
+| Law | How this app follows it |
+|---|---|
+| 1. No unread counts | Nowhere. Blogs show when they last posted; read posts dim slightly and stay put. |
+| 2. No flat list of all recent posts | Home groups posts by blog. The only cross-blog list (Picks) is short and caps each blog at 2 posts. |
+| 3. No difficult/annoying choices | Subscribing is cheap; a noisy blog can be turned down to Quiet instead of unsubscribed. The ranker does curation by default. |
+| 4. As engaging as you want | The ranker learns from your own ratings how much your reading behavior says about your taste, and weighs the two accordingly. No slider. |
+| 5. Good tradeoffs | Ranking for what's shown first, predictability where you navigate. |
+| 6. Different tradeoffs | Four tabs, each making a different tradeoff. |
+
+### The interface stays out of the way
+
+Minimalist, like the journal. Chrome shows up only when you reach for it:
+
+- **One quiet top bar** with the tab names in small text. While you read, it fades
+  out along with the scrollbar and everything else except the column of text, and
+  moving the mouse brings it back (same behavior as the journal's Write page).
+- **No buttons where a key will do.** Every action is in the command palette and has
+  a shortcut; visible controls are kept to the few you'd use with the mouse anyway.
+- **No badges, dots, counters, banners or toasts.** Refreshing happens silently. An
+  error (a feed that keeps failing) shows up only on that blog's page, as one line.
+- **Typography does the work.** Hierarchy comes from size, weight and spacing, not
+  boxes, dividers or icons. Frosted glass behind, a single column in front.
+- **Settings are few** and live on one page.
+
+### Where this departs from the essay
+
+You chose full algorithmic prioritization. That's fine under the 4th law, and the
+essay itself argues an engagement-leaning ranker can't do much harm inside a set of
+subscriptions you picked. The essay's real worry is predictability, so the ranker
+stays under three guards:
+
+1. **A blog's page always shows every post**, including ones the ranker pushed
+   down, with the reason: "predicted 1.5★: you've finished 1 of 9 posts titled
+   *Open Thread*."
+2. **The order is fixed for the whole session.** Scores get recomputed when the app
+   opens or after a long idle, never while you're looking.
+3. **No unread counts, ever.**
+
+---
+
+## 2. Stack
+
+One Flutter Linux app, laid out like the journal:
+
+- `lib/core`: plain Dart, no Flutter (fetching, parsing, storage, ranking). Tested directly.
+- `lib/platform`: system integration (window, URL scheme handler).
+- `lib/ui`: widgets layer, no Material.
+- `linux/runner`: window frame and `frost.cc` for the COSMIC blur through
+  `ext-background-effect-v1`.
+
+**Copied from the journal** (copied, not shared as a package, until both apps
+settle down): `frost.cc/h`, window frame, themes, typography, bundled fonts,
+command palette, keys, `bert.dart` + `wordpiece.dart` + `safetensors.dart`,
+`install.sh`, CI workflow.
+
+**New dependencies**, kept to a minimum:
+
+| Package | Why |
+|---|---|
+| `sqlite3` (FFI) | Posts, reading events, an FTS5 full-text index. Pop!_OS already ships libsqlite3. |
+| `xml` | RSS/Atom parsing |
+| `html` | Parses post bodies into a DOM for our own renderer |
+| `flutter_math_fork` | Renders TeX (MathJax and KaTeX sources) |
+| `flutter_svg` | SVG images (diagrams and charts in posts are often SVG) |
+
+No HTTP package; `dart:io` HttpClient covers conditional GET.
+
+---
+
+## 3. Data model
+
+| Table | Columns |
+|---|---|
+| `feeds` | url, title, site_url, etag, last_modified, last_fetch, backoff_until, level (pinned / normal / quiet) |
+| `posts` | guid, feed_id, title, url, published, html, word_count, picture/table/equation/code counts, body_embedding, title_embedding (blobs), first_seen_session |
+| `events` | post_id, kind (impression / open / scroll / dwell / close), timestamp, value |
+| `ratings` | post_id, stars (0.5 to 5), timestamp |
+| `positions` | post_id, paragraph_index, offset_in_paragraph |
+| `fits` | timestamp, model (ranker / read time), hyperparameters, held-out scores, adopted |
+
+Every signal is stored as a raw event, and scores are derived from events. That way
+the scoring math can change later without losing history. This is the most
+important design decision in the project.
+
+---
+
+## 4. Views (tabs)
+
+**Home (the hybrid).** Every blog, ordered by blog score (§5), each showing its last
+3 posts in date order. Clicking a post opens it; clicking a blog name opens its
+page. This is the main screen.
+
+**Picks (Chef's Choice).** About 10 to 15 posts with the highest predicted value
+across all blogs, at most 2 per blog. Ranked by Thompson sampling, so it's the only
+place with exploration. Hidden until the ranker has enough data.
+
+**Blogs.** All subscriptions alphabetical, grouped into a few buckets by how much
+you read them (buckets update slowly). Shows "last posted 3 days ago" where an
+unread count would go. Subscription levels are set here, all on one screen.
+
+**Continue.** Posts you started but didn't finish (resume where you left off), plus
+saved posts.
+
+**Blog page.** Every post from one blog, newest first, with predicted stars and the
+reason for any post the ranker demoted.
+
+### Subscription levels
+
+Overrides on top of the ranker. Three levels:
+
+- **Pinned:** always sorts to the top of Home.
+- **Normal:** the ranker decides.
+- **Quiet:** stays off Home unless a post's predicted score clears a high bar.
+  Always visible on Blogs and its own page.
+
+---
+
+## 5. Ranking model
+
+Everything in this section is tuned automatically from your own data. There are no
+knobs or sliders; the only inputs are how you read and, when you feel like it, a
+star rating.
+
+### Signals for each opened post
+
+- **Completion** c ∈ [0, 1]: maximum scroll depth through the article body.
+- **Dwell** u = min(t_active / t̂, 1.5) / 1.5, where t̂ is the post's data-driven read
+  time estimate (§6). t_active only counts while the window has focus and you've
+  scrolled or moved the mouse in the last 30 s, so a post left open over lunch
+  doesn't score as fascinating.
+- **Eagerness** ℓ = exp(−Δ/τ). Δ is measured from the first app session *after*
+  publication, not from the publish time. Otherwise it measures how often you open
+  the app, not how badly you wanted the post. τ is learned (below).
+- **Rating** (optional) r ∈ {0.5, 1, …, 5}, normalized to s = (r − 0.5) / 4.5.
+
+### What the model learns from: one latent value per post
+
+Each post has an unobserved value v, how much you liked it. Every signal is a noisy
+measurement of v:
+
+- A rating measures it almost directly: s = v + ε_s. Its only noise is rounding to
+  half stars, which is uniform with width Δ = 0.5/4.5 on the normalized scale, so
+  σ_s² = Δ²/12. Nothing to tune.
+- Reading behavior measures it indirectly. On posts you both read and rated, fit a
+  small ridge regression ẽ = a + w_c·c + w_u·u + w_ℓ·ℓ predicting s from behavior.
+  Its leave-one-out residual variance is σ_ẽ², how much your behavior says about
+  your taste. τ is chosen from a short grid by the same leave-one-out error.
+
+The best estimate of v for a post is then the inverse-variance weighted average of
+whatever measurements it has:
+
+v̂ = (s/σ_s² + ẽ/σ_ẽ²) / (1/σ_s² + 1/σ_ẽ²),  Var(v̂) = 1 / (1/σ_s² + 1/σ_ẽ²)
+
+An unrated post just gets v̂ = ẽ with variance σ_ẽ². Each post enters the ranker's
+regression with weight 1/Var(v̂). This replaces the β slider from the first draft:
+if your reading behavior predicts your ratings well, σ_ẽ is small and behavior counts
+nearly as much as a rating; if it doesn't, ratings dominate. Your data decides, and
+it re-decides every refit. If you never rate anything, the implicit weights stay at
+sensible defaults (0.45, 0.35, 0.20) and everything still works.
+
+**Seen but never opened:** v̂ = 0, with weight proportional to how likely you were to
+have looked at that row. That probability is also estimated from data: the
+click-through rate by row position, pooled across sessions. Without these weak
+negatives the model only learns from posts you clicked, which biases it.
+
+### Semantic content
+
+Rankings depend on what a post is about, not just who wrote it.
+
+- **Body embedding.** The post's text is split into ~256-token passages, each
+  embedded with the journal's `bert.dart` encoder (384 dims), and averaged into one
+  unit vector. Computed when a post is fetched, in a background isolate, and stored.
+  Milestone 1 measures the encoder's speed on real posts; if long posts are too
+  slow, embed only the first N passages.
+- **Title embedding**, separately. Titles carry their own signal ("Open Thread",
+  "Links for November").
+- **Dimension reduction.** 384 dims is a lot for a few hundred labeled posts. Fit
+  PCA on *every* fetched post (unlabeled, so there's plenty of data) and keep the top
+  64 body and 16 title components. The variance-explained cutoff can be chosen from
+  data too.
+- **Nearest neighbors.** Besides the linear term, which learns directions in topic
+  space you like, add one feature: the similarity-weighted average v̂ of the k most
+  similar posts you've read (leave-one-out when training). This captures "more like
+  that particular post" in a way a linear model can't.
+
+### Model: Bayesian linear regression
+
+v̂ ≈ b_blog + wᵀφ(post)
+
+- **φ(post):** PCA'd body and title embeddings, the nearest-neighbor score, log word
+  count, paywall flag, series-title flag.
+- **b_blog:** per-blog intercept with prior N(μ_global, σ_b²). A new blog starts at
+  the global mean and moves toward its own as evidence comes in.
+- **Fit:** closed form. Posterior precision Λ = XᵀWX/σ² + αI, posterior mean
+  m = Λ⁻¹XᵀWy/σ², solved by Cholesky. Fast enough to run in an isolate at startup.
+- **Hyperparameters (α, σ², σ_b) tuned automatically** by maximizing the marginal
+  likelihood (the evidence approximation, MacKay 1992), which has simple fixed-point
+  updates. No cross-validation loop, no manual regularization strength.
+- **Posterior variance:** used by Picks for Thompson sampling (one draw from the
+  posterior per session). Home uses the posterior mean only, so it stays deterministic.
+
+### Blog score (Home ordering)
+
+score(blog) = max over recent posts of ŷ · exp(−age / τ_home)
+
+A blog gets to the top by having one good recent post, not by posting a lot.
+τ_home is picked from a short grid by replaying past sessions: which value would
+have ranked the blogs you actually opened highest.
+
+### Keeping the tuning honest
+
+Every refit is scored on held-out data, the most recent two weeks of posts, before
+it's used: rank correlation between predicted and estimated value on rated posts, and
+how high the posts you actually opened sat in Home. A refit that scores worse than the
+current model is not adopted. The history goes in a quiet Numbers page (like the
+journal's) for when you're curious, and stays out of sight otherwise.
+
+### Reasons (blog page)
+
+For a demoted post, show the predicted stars and the term contributing most
+negatively, phrased in plain words: a series title, this blog's average, or the most
+similar post you skipped ("similar to *Links for October*, which you didn't open").
+Promoted posts can say the same in reverse ("similar to *Why is the human body so
+crap except for the liver?*, which you rated 4.5★").
+
+### Cold start
+
+Until there are about 50 events: Home sorts by recency, Picks is hidden.
+
+---
+
+## 6. Read time estimate
+
+Every post shows an estimated read time in small text beside its title ("9 min"),
+and the Continue tab shows time left ("4 min left"). The estimate is learned from how
+fast *you* read, not a fixed words-per-minute.
+
+**Model.** For posts you read through (c ≥ 0.9), let t be the total active time,
+summed across sessions if you came back to it. Fit
+
+log t = log(words) − log v_you + b_blog + βᵀψ + ε
+
+- v_you is your reading speed, with a prior centered on 238 wpm so the first
+  estimates are sensible and drift toward yours as data comes in.
+- b_blog captures blogs that are slower going (dense math, long quotes) with the
+  same shrinkage as the ranker's intercepts.
+- ψ holds log(1 + count) of pictures, tables, equations and code blocks, plus a few
+  PCA components of the body embedding (some topics are slower to read).
+- Bayesian ridge, hyperparameters by the same evidence maximization as §5.
+- Sessions with t below 0.2× or above 5× the current estimate are treated as
+  outliers (skim-and-bail or tab-left-open) and dropped.
+
+**Display.** The posterior median, rounded to whole minutes, at least "1 min".
+The ranker's dwell signal uses the same estimate, so the two improve together.
+
+---
+
+## 7. Reader
+
+A custom renderer: parse with `html`, walk the DOM, and build widgets for a known
+subset. More work up front, but every edge case becomes ours to fix.
+
+Pictures, links and footnotes are part of the first working reader (milestone 2),
+not polish. A post where any of the three is broken counts as a failing test.
+
+- **Pictures:** JPEG, PNG, GIF (animated), WebP and SVG. Lazy loaded, cached on
+  disk, scaled to the column width and never wider. Relative `src` paths resolved
+  against the post's URL; `srcset` picks a size that suits the column; `<figure>` and
+  `<figcaption>` rendered as an image with a caption. A picture that fails to load
+  leaves its alt text in a thin outline instead of a broken-image icon. Clicking a
+  picture opens it full-window over the frosted background; Esc closes it.
+- **Links:** relative URLs resolved against the post. Links to `#anchors` inside the
+  post scroll there. Links to a post from a blog you follow open in the reader.
+  Everything else opens in your default browser (through `xdg-open`). Hovering a
+  link shows its domain in small text at the bottom of the window, like a browser's
+  status line.
+- **Footnotes:** detect `a[href^="#fn"]`, Substack `footnote-anchor`,
+  Jekyll/kramdown `.footnotes`, WordPress `.easy-footnote`, plus the general case of
+  any `#anchor` link inside a `<sup>` whose target is near the end of the post.
+  Popover on hover or click, every time, and the popover renders its own links,
+  pictures and math. If a footnote can't be resolved, the link does nothing rather
+  than open a browser.
+- **Tables:** real 2D grids, horizontal scroll inside the column, never squashed.
+- **Math:** TeX from MathJax `<script type="math/tex">` and KaTeX `annotation`, via
+  `flutter_math_fork`.
+- **Nesting:** recursive, so blockquotes in lists in blockquotes work.
+- **Expandy boxes:** `<details>/<summary>` as a collapsible.
+- **Resume position:** (paragraph index, offset within it), not pixels, so it
+  survives a column-width change.
+- **Appearance:** column width, fonts and themes from the journal's settings.
+- **Open in browser:** always available (Ctrl+Enter).
+
+**Fixture tests:** a folder of real tricky posts (Dynomight, a Substack, a
+math-heavy blog, a table-heavy post, a WordPress footnote post, a post full of
+relative image paths and `srcset`) with tests that every picture resolves, every
+link resolves, and every footnote reference finds its footnote.
+
+---
+
+## 8. Small things
+
+- **Search (Ctrl+P):** blog names by prefix as you type ("dyn" → Dynomight), post
+  text through FTS5, optional meaning search with the same encoder.
+- **Command palette (Ctrl+Shift+P):** every command with its keys, as in the journal.
+- **Subscribe:** paste any page URL. Feed discovery tries `<link rel="alternate">`,
+  then Substack's `/feed`, then common paths (`/feed`, `/rss`, `/atom.xml`,
+  `/feed.xml`, `/index.xml`).
+- **"Share" on Linux:** a `larder://subscribe?url=…` scheme handler registered
+  in the `.desktop` file, plus a one-line browser bookmarklet that calls it. The
+  subscribe screen points this out.
+- **Fetching:** conditional GET (ETag / Last-Modified), at most 6 requests at once,
+  exponential backoff per feed, refresh every ~30 min while open.
+- **Truncated feeds (v2):** if a post looks cut off (paywall flag, or under 150
+  words ending in "Read more"), fetch the page and extract the article.
+- **Sync and phone:** none. Laptop only for now, per the essay's advice.
+
+---
+
+## 9. Milestones
+
+1. **Skeleton.** New repo, journal chrome + frost copied, SQLite schema, subscribe
+   by URL with feed discovery, fetch + parse. *Done when:* you can paste in a few
+   blogs and see their posts in a plain list, and the encoder's speed on real posts
+   is measured.
+2. **Reader.** HTML renderer with pictures, links and footnotes first, then tables,
+   math and resume position, plus the fading chrome. *Done when:* the fixture posts
+   all pass.
+3. **Home + Blogs + blog page.** Ordered by recency, read posts dimmed, last-posted
+   times, subscription levels.
+4. **Signals and read time.** Event logging (scroll depth, active dwell,
+   impressions), the star rating control, and the read time model (it's small and
+   starts helping within days). Then use it for a couple of weeks.
+5. **Ranker.** Embeddings and PCA, the latent-value combination, Bayesian regression
+   with evidence tuning, held-out evaluation, blog scores, reasons, Picks with
+   Thompson sampling.
+6. **Polish.** Scheme handler + bookmarklet, meaning search, Continue tab,
+   `install.sh`, CI release.
+
+The ranker is fifth on purpose. It needs real reading data, and steps 1 to 4 give
+you a reader worth using while that data accumulates.
+
+---
+
+## 10. Open questions
+
+1. **Scale.** About how many blogs do you expect to follow? Tens versus hundreds
+   changes fetch scheduling and how fast the ranker gets enough data.
+2. **Rating UI.** Where should the star control live: end of the article, a
+   keyboard shortcut (e.g. 1 to 5, Shift for half), on the post row, or all three?
+3. **Read styling.** How subtle should "read" be: slight dim, a small mark, or
+   nothing at all?
+4. **Picks size and cap.** Is 10 to 15 posts with at most 2 per blog right?
