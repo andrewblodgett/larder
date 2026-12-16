@@ -195,13 +195,13 @@ class _PickerState<T> extends State<Picker<T>> {
                     IgnorePointer(
                       child: Text(
                         widget.hint,
-                        style: look.type.label.copyWith(color: look.colors.faint),
+                        style: look.type.text.copyWith(color: look.colors.faint),
                       ),
                     ),
                   EditableText(
                     controller: _query,
                     focusNode: _focus,
-                    style: look.type.label,
+                    style: look.type.text,
                     cursorColor: look.colors.ink,
                     backgroundCursorColor: look.colors.faint,
                     selectionColor: look.colors.mark,
@@ -217,7 +217,7 @@ class _PickerState<T> extends State<Picker<T>> {
           else if (_items.isEmpty)
             Padding(
               padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
-              child: Text(widget.empty, style: look.type.caption),
+              child: Text(widget.empty, style: look.type.small),
             )
           else
             ConstrainedBox(
@@ -260,12 +260,17 @@ class _PickerState<T> extends State<Picker<T>> {
                       item.title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: look.type.label,
+                      style: look.type.text,
                     ),
                   ),
                   if (detail != null) ...[
                     const SizedBox(width: 12),
-                    Text(detail, style: look.type.figureSmall),
+                    Text(
+                      detail,
+                      style: look.type.small.copyWith(
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
                   ],
                 ],
               ),
@@ -299,5 +304,5 @@ TextSpan _marked(String text, List<Span> spans, Look look) {
     at = end;
   }
   if (at < text.length) pieces.add(TextSpan(text: text.substring(at)));
-  return TextSpan(style: look.type.caption, children: pieces);
+  return TextSpan(style: look.type.small, children: pieces);
 }

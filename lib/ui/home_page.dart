@@ -135,7 +135,7 @@ class _NothingOnHome extends StatelessWidget {
     return Center(
       child: Text(
         'Nothing unread from the last two months. Every blog is on the Blogs page.',
-        style: look.type.caption,
+        style: look.type.small,
       ),
     );
   }

@@ -244,13 +244,25 @@ class LineBreak extends Inline {
 // --- pictures ---
 
 class Picture {
-  const Picture({required this.url, this.alt = '', this.width, this.height, this.link});
+  const Picture({
+    required this.url,
+    this.alt = '',
+    this.title = '',
+    this.width,
+    this.height,
+    this.link,
+  });
 
   /// The image to load, resolved, the best size chosen from its srcset.
   final Uri url;
 
   /// The description, shown if the picture cannot load.
   final String alt;
+
+  /// What a browser shows when you point at the picture (its title), when it
+  /// says something the description does not: xkcd's hovertext. Shown as the
+  /// caption of a picture that has none.
+  final String title;
 
   /// The size the page says it is, when it says, so the reader can keep its
   /// space before it loads.

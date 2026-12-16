@@ -138,13 +138,13 @@ class _SubscribeFieldState extends State<SubscribeField> {
                           'Paste any page of a blog…',
                           maxLines: 1,
                           overflow: TextOverflow.clip,
-                          style: look.type.caption.copyWith(color: colors.faint),
+                          style: look.type.text.copyWith(color: colors.faint),
                         ),
                       ),
                     EditableText(
                       controller: _controller,
                       focusNode: _app.subscribeFocus,
-                      style: look.type.caption.copyWith(color: colors.ink),
+                      style: look.type.text,
                       cursorColor: colors.ink,
                       backgroundCursorColor: colors.faint,
                       selectionColor: colors.mark,
@@ -159,7 +159,7 @@ class _SubscribeFieldState extends State<SubscribeField> {
           ),
         ),
         const SizedBox(width: 10),
-        TextLink('Subscribe', style: look.type.caption, onTap: _busy ? null : _submit),
+        TextLink('Subscribe', onTap: _busy ? null : _submit),
       ],
     );
   }
@@ -190,7 +190,7 @@ class SubscribeNoteView extends StatelessWidget {
                 BoxShadow(color: Color(0x40000000), blurRadius: 18, offset: Offset(0, 6)),
               ],
             ),
-            child: Text(note.text, style: look.type.caption),
+            child: Text(note.text, style: look.type.small),
           ),
         );
       },

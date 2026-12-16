@@ -148,14 +148,14 @@ class BlockView extends StatelessWidget {
   }
 
   Widget _rule(Look look) => Center(
-    child: Text('·   ·   ·', style: look.type.label.copyWith(color: look.colors.faint)),
+    child: Text('·   ·   ·', style: look.type.body.copyWith(color: look.colors.faint)),
   );
 
   Widget _embed(Uri url, String kind, Look look, ReaderScope scope) => Align(
     alignment: Alignment.centerLeft,
     child: TextLink(
       '$kind · ${url.host}',
-      style: look.type.label.copyWith(color: look.colors.detail),
+      style: look.type.small,
       onTap: () => scope.onLink(Link(url)),
     ),
   );

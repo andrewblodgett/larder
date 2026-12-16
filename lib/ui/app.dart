@@ -42,7 +42,7 @@ class LarderApp extends StatelessWidget {
         return LookScope(
           look: look,
           child: DefaultTextStyle(
-            style: look.type.label,
+            style: look.type.text,
             child: ScrollConfiguration(
               behavior: const QuietScrollBehavior(),
               // Text fields need an Overlay for selection, and this app has no

@@ -69,7 +69,7 @@ class TextLink extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final look = Look.of(context);
-    final base = style ?? look.type.label.copyWith(color: look.colors.detail);
+    final base = style ?? look.type.text.copyWith(color: look.colors.detail);
     return Clickable(
       onTap: onTap,
       builder: (context, hovered, focused) => Text(
@@ -80,6 +80,64 @@ class TextLink extends StatelessWidget {
           decorationColor: look.colors.ink,
         ),
       ),
+    );
+  }
+}
+
+/// One of a few words to choose from, all in view: the chosen one in ink,
+/// underlined in the accent; the others in detail until hovered. Used by the
+/// settings page and a blog's level, so every choice looks the same.
+class Choices<T> extends StatelessWidget {
+  const Choices({
+    super.key,
+    required this.options,
+    required this.chosen,
+    required this.onChoose,
+    this.style,
+    this.styleOf,
+  });
+
+  final List<(T, String)> options;
+  final T chosen;
+  final void Function(T) onChoose;
+
+  /// The size the words are set in; the interface's text size if null.
+  final TextStyle? style;
+
+  /// Each option's own look, to show what it does (a font in that font, an
+  /// accent in that color).
+  final TextStyle Function(T)? styleOf;
+
+  @override
+  Widget build(BuildContext context) {
+    final look = Look.of(context);
+    final base = style ?? look.type.text;
+    return Wrap(
+      spacing: 14,
+      runSpacing: 4,
+      children: [
+        for (final (value, name) in options)
+          if (value == chosen)
+            Text(
+              name,
+              style: base
+                  .merge(styleOf?.call(value))
+                  .copyWith(
+                    color: styleOf?.call(value).color ?? look.colors.ink,
+                    decoration: TextDecoration.underline,
+                    decorationColor: look.colors.accent,
+                    decorationThickness: 2,
+                  ),
+            )
+          else
+            TextLink(
+              name,
+              style: base
+                  .merge(styleOf?.call(value))
+                  .copyWith(color: styleOf?.call(value).color ?? look.colors.detail),
+              onTap: () => onChoose(value),
+            ),
+      ],
     );
   }
 }

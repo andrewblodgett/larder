@@ -30,14 +30,12 @@ class ContinuePage extends StatelessWidget {
           child: Text(
             'Posts you stop partway through, and posts you save (Ctrl+S while reading), '
             'wait here.',
-            style: look.type.caption,
+            style: look.type.small,
           ),
         );
       }
-      Widget header(String text) => Padding(
-        padding: const EdgeInsets.only(bottom: 4),
-        child: CapsText(text, style: look.type.caps.copyWith(color: look.colors.detail)),
-      );
+      Widget header(String text) =>
+          Padding(padding: const EdgeInsets.only(bottom: 4), child: CapsText(text));
       return ColumnPage(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,

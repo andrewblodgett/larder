@@ -47,7 +47,7 @@ class BlogPage extends StatelessWidget {
         itemCount: 1 + (posts.isEmpty ? 1 : posts.length),
         itemBuilder: (context, index) {
           if (index == 0) return header;
-          if (posts.isEmpty) return Text('No posts yet.', style: look.type.caption);
+          if (posts.isEmpty) return Text('No posts yet.', style: look.type.small);
           final post = posts[index - 1];
           return PostRow(
             post: post,
@@ -82,24 +82,24 @@ class _HeaderState extends State<_Header> {
     final look = Look.of(context);
     final blog = widget.blog;
     final site = blog.siteUrl;
-    final quiet = look.type.caption.copyWith(color: look.colors.faint);
+    final small = look.type.small;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(blog.title, style: look.type.heading),
+        Text(blog.title, style: look.type.pageTitle),
         const SizedBox(height: 6),
         Wrap(
           spacing: 14,
           runSpacing: 4,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            Text(lastPosted(blog), style: look.type.caption),
-            if (site != null) TextLink('Website', style: quiet, onTap: () => openInBrowser(site)),
+            Text(lastPosted(blog), style: look.type.small),
+            if (site != null) TextLink('Website', style: small, onTap: () => openInBrowser(site)),
             MouseRegion(
               onExit: (_) => setState(() => _confirming = false),
               child: TextLink(
                 _confirming ? 'Click again to unsubscribe' : 'Unsubscribe',
-                style: _confirming ? quiet.copyWith(color: look.colors.ink) : quiet,
+                style: _confirming ? small.copyWith(color: look.colors.ink) : small,
                 onTap: _confirming
                     ? widget.onUnsubscribe
                     : () => setState(() => _confirming = true),
@@ -111,7 +111,7 @@ class _HeaderState extends State<_Header> {
         LevelChoice(level: blog.level, onChanged: widget.onLevel),
         if (blog.error != null) ...[
           const SizedBox(height: 10),
-          Text('Could not check it: ${blog.error}', style: quiet),
+          Text('Could not check it: ${blog.error}', style: small),
         ],
       ],
     );

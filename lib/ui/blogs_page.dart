@@ -60,7 +60,7 @@ class BlogsPage extends StatelessWidget {
                 padding: const EdgeInsets.only(top: 10, bottom: 18),
                 child: Text(
                   'Quiet: off Home, except for a post Larder is sure you will like.',
-                  style: look.type.caption,
+                  style: look.type.small,
                 ),
               ),
               for (final blog in quiet) group(blog),
@@ -142,7 +142,7 @@ class _BlogGroupState extends State<_BlogGroup> {
                     ),
                   ),
                   if (blog.level == Level.pinned && !choosing)
-                    Text('   ·  pinned', style: look.type.caption),
+                    Text('   ·  pinned', style: look.type.small),
                   const Spacer(),
                   Visibility.maintain(
                     visible: choosing,
@@ -156,7 +156,7 @@ class _BlogGroupState extends State<_BlogGroup> {
               if (blog.error != null)
                 Text(
                   'Could not check it: ${blog.error}',
-                  style: look.type.caption.copyWith(color: look.colors.faint),
+                  style: look.type.small,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -164,7 +164,7 @@ class _BlogGroupState extends State<_BlogGroup> {
               if (widget.posts.isEmpty)
                 Text(
                   app.settings.lists.readOnBlogs ? 'No posts yet.' : 'Nothing unread.',
-                  style: look.type.caption,
+                  style: look.type.small,
                 ),
               for (final post in widget.posts)
                 PostRow(
@@ -194,9 +194,9 @@ class EmptyPage extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text('Larder', style: look.type.display),
+          Text('Larder', style: look.type.pageTitle),
           const SizedBox(height: 12),
-          Text('Nothing here yet.', style: look.type.caption),
+          Text('Nothing here yet.', style: look.type.small),
           const SizedBox(height: 24),
           TextLink('Subscribe to a blog   Ctrl+L', onTap: app.openSubscribe),
         ],

@@ -144,7 +144,7 @@ class _Missing extends StatelessWidget {
         ),
         child: Text(
           picture.alt.isEmpty ? 'A picture that did not load ($reason)' : picture.alt,
-          style: look.type.caption.copyWith(fontStyle: FontStyle.italic),
+          style: look.type.small.copyWith(fontStyle: FontStyle.italic),
         ),
       ),
     );

@@ -76,19 +76,13 @@ class TopBar extends StatelessWidget {
                     ],
                   ),
                 ),
-                if (app.library.refreshing)
-                  Text(
-                    'checking blogs…',
-                    style: look.type.caption.copyWith(color: look.colors.faint),
-                  ),
+                if (app.library.refreshing) Text('checking blogs…', style: look.type.small),
                 const SizedBox(width: 16),
                 SubscribeField(app: app),
                 const SizedBox(width: 18),
-                TextLink(
-                  'Settings',
-                  style: look.type.caption.copyWith(
-                    color: app.page == LarderPage.settings ? look.colors.ink : null,
-                  ),
+                BarTab(
+                  label: LarderPage.settings.title,
+                  selected: app.page == LarderPage.settings && app.reading == null,
                   onTap: () => app.show(LarderPage.settings),
                 ),
                 const SizedBox(width: 8),
@@ -135,7 +129,7 @@ class BarTab extends StatelessWidget {
         ),
         child: Text(
           label,
-          style: look.type.label.copyWith(
+          style: look.type.text.copyWith(
             color: selected || hovered || focused ? look.colors.ink : look.colors.detail,
           ),
         ),
@@ -191,7 +185,7 @@ class _PostTab extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   softWrap: false,
-                  style: look.type.label.copyWith(
+                  style: look.type.text.copyWith(
                     color: selected || hovered || focused ? look.colors.ink : look.colors.detail,
                   ),
                 ),

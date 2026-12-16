@@ -70,7 +70,7 @@ class PostRow extends StatelessWidget {
                 children: [
                   Text(
                     post.title,
-                    style: look.type.title.copyWith(
+                    style: look.type.itemTitle.copyWith(
                       color: post.read ? look.colors.detail : look.colors.ink,
                       decoration: hovered || focused ? TextDecoration.underline : null,
                       decorationColor: look.colors.detail,
@@ -80,25 +80,19 @@ class PostRow extends StatelessWidget {
                     padding: const EdgeInsets.only(top: 2),
                     child: Text(
                       [?from, ago(post.published), if (post.paywalled) 'paywalled'].join('  ·  '),
-                      style: look.type.caption.copyWith(color: look.colors.faint),
+                      style: look.type.small,
                     ),
                   ),
                   if (note case final note?)
                     Padding(
                       padding: const EdgeInsets.only(top: 2),
-                      child: Text(
-                        note,
-                        style: look.type.caption.copyWith(color: look.colors.faint),
-                      ),
+                      child: Text(note, style: look.type.small.copyWith(color: look.colors.faint)),
                     ),
                 ],
               ),
             ),
             const SizedBox(width: 20),
-            Text(
-              '$minutes $minutesLabel',
-              style: look.type.caption.copyWith(color: look.colors.faint),
-            ),
+            Text('$minutes $minutesLabel', style: look.type.small),
           ],
         ),
       ),

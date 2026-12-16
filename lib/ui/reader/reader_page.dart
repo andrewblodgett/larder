@@ -475,7 +475,7 @@ class _ReaderPageState extends State<ReaderPage> {
   Widget _waiting(Look look) => Center(
     child: Text(
       _error == null ? '' : 'This post could not be read: $_error',
-      style: look.type.caption,
+      style: look.type.small,
     ),
   );
 
@@ -536,7 +536,7 @@ class _ReaderPageState extends State<ReaderPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text(post.title, style: look.type.display.copyWith(fontSize: 32)),
+                  Text(post.title, style: look.type.postTitle),
                   const SizedBox(height: 10),
                   _byline(look, post),
                   const SizedBox(height: 40),
@@ -612,7 +612,7 @@ class _ReaderPageState extends State<ReaderPage> {
 
   /// A quiet line after the text, about the text.
   Widget _endNote(Look look, String text, {Uri? link}) {
-    final style = look.type.caption.copyWith(color: look.colors.detail);
+    final style = look.type.small;
     return Padding(
       padding: const EdgeInsets.only(top: 28),
       child: Wrap(
@@ -629,25 +629,18 @@ class _ReaderPageState extends State<ReaderPage> {
   Widget _byline(Look look, Post post) {
     final url = post.url;
     final saved = widget.app.readingSaved;
+    final small = look.type.small;
     return Wrap(
       spacing: 14,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        Text(post.blogTitle, style: look.type.label.copyWith(color: look.colors.detail)),
-        Text(ago(post.published), style: look.type.caption.copyWith(color: look.colors.faint)),
-        Text(
-          '${widget.app.library.readTime.minutes(post)} min read',
-          style: look.type.caption.copyWith(color: look.colors.faint),
-        ),
-        if (url != null)
-          TextLink(
-            'Open in browser',
-            style: look.type.caption.copyWith(color: look.colors.faint),
-            onTap: () => openInBrowser(url),
-          ),
+        Text(post.blogTitle, style: small),
+        Text(ago(post.published), style: small),
+        Text('${widget.app.library.readTime.minutes(post)} min read', style: small),
+        if (url != null) TextLink('Open in browser', style: small, onTap: () => openInBrowser(url)),
         TextLink(
           saved ? 'Saved' : 'Save',
-          style: look.type.caption.copyWith(color: saved ? look.colors.detail : look.colors.faint),
+          style: saved ? small.copyWith(color: look.colors.ink) : small,
           onTap: widget.app.toggleSaved,
         ),
       ],
@@ -672,7 +665,7 @@ class _ReaderPageState extends State<ReaderPage> {
             borderRadius: BorderRadius.circular(4),
             border: Border.all(color: look.colors.rule),
           ),
-          child: Text(text, style: look.type.caption),
+          child: Text(text, style: look.type.small),
         ),
       ),
     );

@@ -317,6 +317,53 @@ void main() {
     });
   });
 
+  group('a picture on a line of its own', () {
+    final url = Uri.parse('https://comic.example/comic/hook');
+
+    test('is a figure, even with words after it in the same link (SMBC)', () {
+      final document = documentFromHtml(
+        '<a href="https://comic.example/comic/hook"><img src="/comics/hook.png" />'
+        '<br /><br />Hovertext:<br/>The monster is appalled.</a><br /><br />Today\'s News:<br />',
+        url,
+      );
+      final blocks = document.blocks;
+      expect(blocks.first, isA<Figure>());
+      expect((blocks.first as Figure).picture.url.path, '/comics/hook.png');
+      expect(blocks.skip(1).whereType<Figure>(), isEmpty);
+      expect(blocks.whereType<Paragraph>(), isNotEmpty, reason: 'the hovertext stays as text');
+    });
+
+    test("shows its title, xkcd's hovertext, as its caption", () {
+      final document = documentFromHtml(
+        '<img src="https://imgs.xkcd.com/comics/sky.png" title="It turns out the sky is '
+        'just very far away." alt="Sky" />',
+        url,
+      );
+      final figure = document.blocks.single as Figure;
+      expect(textOf([Paragraph(figure.caption)]), 'It turns out the sky is just very far away.');
+    });
+
+    test('a title that repeats the description or is a file name is not a caption', () {
+      for (final title in ['Sky', 'sky_final.png']) {
+        final document = documentFromHtml('<img src="/sky.png" title="$title" alt="Sky">', url);
+        expect((document.blocks.single as Figure).caption, isEmpty, reason: title);
+      }
+    });
+
+    test('stays among the words when its page says it is icon-sized', () {
+      final document = documentFromHtml(
+        '<p>Words<br><img src="/star.png" width="20" height="20"><br>more words</p>',
+        url,
+      );
+      expect(document.blocks.single, isA<Paragraph>());
+    });
+
+    test('mid-sentence, stays among the words', () {
+      final document = documentFromHtml('<p>A <img src="/x.gif"> in a sentence.</p>', url);
+      expect(document.blocks.single, isA<Paragraph>());
+    });
+  });
+
   group('srcset', () {
     test('URLs with commas in them', () {
       final candidates = parseSrcset(

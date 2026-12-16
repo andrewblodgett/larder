@@ -322,9 +322,8 @@ class _Converter {
     final out = <Block>[];
     final pending = <Inline>[];
     void flush() {
-      final paragraph = _paragraph(pending);
+      out.addAll(_paragraphs(pending));
       pending.clear();
-      if (paragraph != null) out.add(paragraph);
     }
 
     for (final node in nodes) {
@@ -389,10 +388,10 @@ class _Converter {
       case 'iframe' || 'video' || 'audio' || 'embed' || 'object':
         return _embed(element);
       case 'dt':
-        return [?_paragraph(_inlines(element.nodes, Marks.bold, null))];
+        return _paragraphs(_inlines(element.nodes, Marks.bold, null));
       case 'figcaption':
         // A caption outside a figure we recognized: show it as small text.
-        return [?_paragraph(_inlines(element.nodes, Marks.small, null))];
+        return _paragraphs(_inlines(element.nodes, Marks.small, null));
     }
     if (_isMath(element)) return [MathBlock(_tex(element))];
     if (element.classes.contains('latex-rendered')) {
@@ -491,7 +490,7 @@ class _Converter {
 
   List<Block> _figureFrom(dom.Element img, dom.Element? link, {required List<Inline> caption}) {
     final picture = _picture(img, link);
-    return picture == null ? const [] : [Figure(picture, caption: caption)];
+    return picture == null ? const [] : [_figureOf(picture, caption: caption)];
   }
 
   dom.Element? _linkAround(dom.Element element) {
@@ -533,9 +532,11 @@ class _Converter {
       // picture shows it full-window anyway.
       if (target != null && !_isImageAddress(target.url)) linkTo = target;
     }
+    final alt = (img.attributes['alt'] ?? '').trim();
     return Picture(
       url: url,
-      alt: (img.attributes['alt'] ?? '').trim(),
+      alt: alt,
+      title: _pointingText(img.attributes['title'], alt: alt),
       width: _number(img.attributes['width']),
       height: _number(img.attributes['height']),
       link: linkTo,
@@ -634,6 +635,48 @@ class _Converter {
     return [TextRun(collapsed, marks: marks, link: link)];
   }
 
+  /// The blocks a run of [inlines] makes: usually one paragraph, but a
+  /// picture on a line of its own (between line breaks, as in a comic
+  /// followed by its hovertext) is a [Figure] of its own, splitting the
+  /// paragraph around it. Only a picture its page declares icon-sized stays
+  /// among the words there.
+  List<Block> _paragraphs(List<Inline> inlines) {
+    final out = <Block>[];
+    final pending = <Inline>[];
+    void flush() {
+      final paragraph = _paragraph(pending);
+      if (paragraph != null) out.add(paragraph);
+      pending.clear();
+    }
+
+    var line = <Inline>[];
+    void endLine({required bool broken}) {
+      final content = [
+        for (final inline in line)
+          if (!_blank(inline)) inline,
+      ];
+      if (content case [PictureInline(:final picture, :final link)] when !_iconSized(picture)) {
+        flush();
+        out.add(_figureOf(_withLink(picture, link)));
+      } else {
+        pending.addAll(line);
+        if (broken) pending.add(const LineBreak());
+      }
+      line = [];
+    }
+
+    for (final inline in inlines) {
+      if (inline is LineBreak) {
+        endLine(broken: true);
+      } else {
+        line.add(inline);
+      }
+    }
+    endLine(broken: false);
+    flush();
+    return out;
+  }
+
   /// A paragraph from [inlines], tidied, or null if there is nothing in it.
   /// A paragraph that is only a picture is a [Figure]; one that is only
   /// display math is a [MathBlock].
@@ -642,12 +685,7 @@ class _Converter {
     if (tidy.isEmpty) return null;
     if (tidy.length == 1) {
       final only = tidy.single;
-      if (only is PictureInline) {
-        final p = only.picture;
-        return Figure(
-          Picture(url: p.url, alt: p.alt, width: p.width, height: p.height, link: only.link),
-        );
-      }
+      if (only is PictureInline) return _figureOf(_withLink(only.picture, only.link));
       if (only is MathInline && only.display) return MathBlock(only.tex);
     }
     return Paragraph(tidy);
@@ -811,6 +849,37 @@ List<Inline> _trim(List<Inline> inlines) {
   }
   return out;
 }
+
+/// A figure of [picture]: under it [caption], or with none, the picture's
+/// pointing text (its title).
+Figure _figureOf(Picture picture, {List<Inline> caption = const []}) => Figure(
+  picture,
+  caption: caption.isNotEmpty || picture.title.isEmpty ? caption : [TextRun(picture.title)],
+);
+
+/// A picture's title, if it is worth showing: not empty, not its
+/// description again, not a file name.
+String _pointingText(String? title, {required String alt}) {
+  final text = (title ?? '').replaceAll(_whitespace, ' ').trim();
+  final fileName = RegExp(r'^[\w.-]+\.(png|jpe?g|gif|webp|svg|avif)$', caseSensitive: false);
+  if (text.length < 3 || text == alt || fileName.hasMatch(text)) return '';
+  return text;
+}
+
+/// [picture] with the link around it, if any.
+Picture _withLink(Picture picture, Link? link) => Picture(
+  url: picture.url,
+  alt: picture.alt,
+  title: picture.title,
+  width: picture.width,
+  height: picture.height,
+  link: link ?? picture.link,
+);
+
+/// Whether the page says [picture] is the size of an icon or emoji, which
+/// belongs among words even on a line of its own.
+bool _iconSized(Picture picture) =>
+    (picture.width ?? double.infinity) <= 64 || (picture.height ?? double.infinity) <= 64;
 
 bool _blank(Inline inline) => inline is TextRun && inline.text.trim().isEmpty;
 bool _isCode(int marks) => marks & Marks.code != 0;

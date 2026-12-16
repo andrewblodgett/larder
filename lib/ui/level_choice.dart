@@ -1,5 +1,5 @@
 /// Choosing a blog's level: Pinned, Normal or Quiet (PLAN.md §4), as three
-/// words, the current one in full ink.
+/// words, like every other choice (see [Choices]).
 library;
 
 import 'package:flutter/widgets.dart';
@@ -16,21 +16,11 @@ class LevelChoice extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final look = Look.of(context);
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        for (final choice in Level.values) ...[
-          if (choice != Level.values.first) const SizedBox(width: 12),
-          TextLink(
-            levelName(choice),
-            style: look.type.caption.copyWith(
-              color: choice == level ? look.colors.ink : look.colors.faint,
-            ),
-            onTap: choice == level ? null : () => onChanged(choice),
-          ),
-        ],
-      ],
+    return Choices<Level>(
+      options: [for (final choice in Level.values) (choice, levelName(choice))],
+      chosen: level,
+      onChoose: onChanged,
+      style: Look.of(context).type.small,
     );
   }
 }

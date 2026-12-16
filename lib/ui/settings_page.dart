@@ -97,8 +97,10 @@ class _SettingsPageState extends State<SettingsPage> {
       ...themesWhere((theme) => theme.isDark),
       ...themesWhere((theme) => !theme.isDark),
     ];
+    // Only the family: the color is the choice's, like every other option's.
+    // "sans-serif" is how fontconfig names the desktop's own font.
     TextStyle fontPreview(String font) =>
-        look.type.label.copyWith(fontFamily: font == systemFont ? null : font);
+        TextStyle(fontFamily: font == systemFont ? 'sans-serif' : font);
     final onOff = const [(true, 'On'), (false, 'Off')];
     return ColumnPage(
       child: Column(
@@ -137,9 +139,8 @@ class _SettingsPageState extends State<SettingsPage> {
             options: [for (final MapEntry(:key, :value) in accents.entries) (key, value.$1)],
             chosen: appearance.accent,
             onChoose: (accent) => _look((a) => a.copyWith(accent: accent)),
-            styleOf: (accent) => look.type.label.copyWith(
-              color: Color(0xFF000000 | accentOn(themes[look.colors.name]!, accent)),
-            ),
+            styleOf: (accent) =>
+                TextStyle(color: Color(0xFF000000 | accentOn(themes[look.colors.name]!, accent))),
             note: 'For links, the page showing and the choices made here.',
           ),
           _Choice<bool>(
@@ -345,11 +346,7 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
           _Row(
             label: '',
-            child: TextLink(
-              'Check every blog now   Ctrl+R',
-              style: look.type.caption,
-              onTap: _app.library.refresh,
-            ),
+            child: TextLink('Check every blog now   Ctrl+R', onTap: _app.library.refresh),
           ),
 
           const _Heading('Your data'),
@@ -359,36 +356,34 @@ class _SettingsPageState extends State<SettingsPage> {
               child: Wrap(
                 spacing: 14,
                 children: [
-                  Text('$folder/larder.db', style: look.type.caption),
-                  TextLink(
-                    'Open folder',
-                    style: look.type.caption,
-                    onTap: () => openFolder(folder),
+                  Text(
+                    '$folder/larder.db',
+                    style: look.type.text.copyWith(color: look.colors.detail),
                   ),
+                  TextLink('Open folder', onTap: () => openFolder(folder)),
                 ],
               ),
             ),
             _Row(
               label: 'Backup',
-              child: TextLink('Back up now', style: look.type.caption, onTap: _backUp),
+              child: TextLink('Back up now', onTap: _backUp),
             ),
           ],
           _Row(
             label: 'Bookmarklet',
-            child: TextLink('Copy it', style: look.type.caption, onTap: _copyBookmarklet),
+            child: TextLink('Copy it', onTap: _copyBookmarklet),
           ),
           _Row(
             label: 'Settings',
             child: TextLink(
               'Put every setting back as it came',
-              style: look.type.caption,
               onTap: () => _app.changeSettings(const Settings()),
             ),
           ),
           if (_dataNote case final note?)
             _Row(
               label: '',
-              child: Text(note, style: look.type.caption.copyWith(color: look.colors.faint)),
+              child: Text(note, style: look.type.small.copyWith(color: look.colors.faint)),
             ),
         ],
       ),
@@ -430,7 +425,7 @@ class _Row extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          SizedBox(width: 170, child: Text(label, style: look.type.label)),
+          SizedBox(width: 170, child: Text(label, style: look.type.text)),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -439,7 +434,7 @@ class _Row extends StatelessWidget {
                 if (note case final note?)
                   Padding(
                     padding: const EdgeInsets.only(top: 2),
-                    child: Text(note, style: look.type.caption.copyWith(color: look.colors.faint)),
+                    child: Text(note, style: look.type.small.copyWith(color: look.colors.faint)),
                   ),
               ],
             ),
@@ -450,8 +445,7 @@ class _Row extends StatelessWidget {
   }
 }
 
-/// One of a few choices, all in view: the chosen one in ink and underlined,
-/// the others quiet until hovered.
+/// A setting chosen from a few words (see [Choices]).
 class _Choice<T> extends StatelessWidget {
   const _Choice({
     required this.label,
@@ -473,33 +467,10 @@ class _Choice<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final look = Look.of(context);
     return _Row(
       label: label,
       note: note,
-      child: Wrap(
-        spacing: 14,
-        runSpacing: 4,
-        children: [
-          for (final (value, name) in options)
-            value == chosen
-                ? Text(
-                    name,
-                    style: (styleOf?.call(value) ?? look.type.label).copyWith(
-                      decoration: TextDecoration.underline,
-                      decorationColor: look.colors.accent,
-                      decorationThickness: 2,
-                    ),
-                  )
-                : TextLink(
-                    name,
-                    style: (styleOf?.call(value) ?? look.type.label).copyWith(
-                      color: styleOf == null ? look.colors.faint : null,
-                    ),
-                    onTap: () => onChoose(value),
-                  ),
-        ],
-      ),
+      child: Choices<T>(options: options, chosen: chosen, onChoose: onChoose, styleOf: styleOf),
     );
   }
 }
