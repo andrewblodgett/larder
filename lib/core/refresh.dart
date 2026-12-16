@@ -24,6 +24,12 @@ Duration backoff(int failures) {
   return Duration(minutes: math.min(minutes, 24 * 60).round());
 }
 
+/// Parsing a big feed takes long enough to stutter the interface, so it
+/// happens on another isolate. A top-level function, so the closure sent there
+/// holds only the text and the address, never the [Refresher].
+Future<ParsedFeed> _parseInBackground(String body, Uri url) =>
+    Isolate.run(() => parseFeed(body, url));
+
 class RefreshSummary {
   const RefreshSummary({required this.checked, required this.newPosts, required this.failed});
 
@@ -79,10 +85,8 @@ class Refresher {
         return 0;
       }
       if (!result.ok) throw FetchError('the server answered ${result.status}');
-      final body = result.body, url = result.url;
-      // Parsing a big feed takes long enough to stutter the interface, so it
-      // happens on another isolate.
-      final feed = await Isolate.run(() => parseFeed(body, url));
+      final url = result.url;
+      final feed = await _parseInBackground(result.body, url);
       final added = store.savePosts(state.blogId, feed.posts, now: at);
       store.refreshed(
         state.blogId,

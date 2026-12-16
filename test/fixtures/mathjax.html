@@ -1,0 +1,10 @@
+<!-- url: https://numerical.example/posts/lanczos -->
+<p>The Lanczos iteration builds a tridiagonal <script type="math/tex">T_k</script> from <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>A</mi></mrow><annotation encoding="application/x-tex">A</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="mord mathnormal">A</span></span></span></span>.</p>
+<script type="math/tex; mode=display">\beta_{j+1} v_{j+1} = A v_j - \alpha_j v_j - \beta_j v_{j-1}</script>
+<p><span class="katex-display"><span class="katex"><span class="katex-mathml"><math display="block"><semantics><mrow><mi>x</mi></mrow><annotation encoding="application/x-tex">\|x\|_2 = 1</annotation></semantics></math></span></span></span></p>
+<p>$$\lambda_{\max}(T_k) \le \lambda_{\max}(A)$$</p>
+<p>It costs $5 a month, which is not math.</p>
+<pre><code class="language-python">for j in range(k):
+    w = A @ v[j]   # \( not math \)
+</code></pre>
+<p>Inline code: <code>a  b</code>.</p>

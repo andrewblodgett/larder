@@ -1,0 +1,328 @@
+// The reader's promise (PLAN.md §7): pictures, links and footnotes work out of
+// the box. Each fixture in test/fixtures is a post marked up the way one
+// publishing tool does it; every fixture must pass the general checks, and
+// each has checks of its own for what makes it tricky.
+
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:larder/core/document.dart';
+import 'package:larder/core/from_html.dart';
+
+/// A fixture's HTML and the post address on its first line.
+(String, Uri) fixture(String name) {
+  final text = File('test/fixtures/$name.html').readAsStringSync();
+  final url = RegExp(r'<!-- url: (\S+) -->').firstMatch(text)![1]!;
+  return (text, Uri.parse(url));
+}
+
+Document load(String name) {
+  final (text, url) = fixture(name);
+  return documentFromHtml(text, url);
+}
+
+/// All the text a block shows, footnote labels included, for checks.
+String textOf(Iterable<Block> blocks) => blocks.map(_blockText).join('\n');
+
+String _blockText(Block block) => switch (block) {
+  Paragraph(:final inlines) || Heading(:final inlines) => _inlineText(inlines),
+  Quote(:final blocks) => textOf(blocks),
+  ListBlock(:final items) => items.map(textOf).join('\n'),
+  CodeBlock(:final text) => text,
+  Figure(:final caption) => '[picture] ${_inlineText(caption)}',
+  MathBlock(:final tex) => '[math $tex]',
+  TableBlock(:final rows) =>
+    rows.map((r) => r.cells.map((c) => textOf(c.blocks)).join(' | ')).join('\n'),
+  Details(:final summary, :final blocks) => '${_inlineText(summary)}\n${textOf(blocks)}',
+  Embed(:final kind, :final url) => '[$kind $url]',
+  Rule() => '---',
+};
+
+String _inlineText(List<Inline> inlines) => inlines
+    .map(
+      (i) => switch (i) {
+        TextRun(:final text) => text,
+        FootnoteRef(:final label) => '[^$label]',
+        MathInline(:final tex) => '[math $tex]',
+        PictureInline() => '[picture]',
+        LineBreak() => '\n',
+      },
+    )
+    .join();
+
+const fixtures = ['substack', 'kramdown', 'wordpress', 'mathjax', 'tables', 'plain'];
+
+void main() {
+  group('every fixture', () {
+    for (final name in fixtures) {
+      group(name, () {
+        final document = load(name);
+
+        test('every picture resolves to a web address', () {
+          for (final picture in document.pictures) {
+            expect(picture.url.scheme, anyOf('http', 'https'), reason: '${picture.url}');
+            expect(picture.url.host, isNotEmpty);
+          }
+        });
+
+        test('every link resolves', () {
+          for (final link in document.links) {
+            expect(link.scheme, anyOf('http', 'https', 'mailto'), reason: '$link');
+          }
+        });
+
+        test('every footnote reference finds a footnote with something in it', () {
+          for (final ref in document.footnoteRefs) {
+            final note = document.footnotes[ref.id];
+            expect(note, isNotNull, reason: 'reference ${ref.label} → #${ref.id}');
+            expect(textOf(note!.blocks).trim(), isNotEmpty);
+            expect(textOf(note.blocks), isNot(contains('↩')));
+          }
+        });
+
+        test('every link inside the post has somewhere to go', () {
+          for (final link in _anchorLinks(document)) {
+            expect(
+              document.anchors.containsKey(link) || document.footnotes.containsKey(link),
+              isTrue,
+              reason: '#$link',
+            );
+          }
+        });
+
+        test('no arrow links back from footnotes remain in the text', () {
+          expect(textOf(document.blocks), isNot(contains('↩')));
+        });
+
+        test('nothing from the page around the post leaks in', () {
+          final text = textOf(document.blocks);
+          expect(text, isNot(contains('Subscribe')));
+          expect(text, isNot(contains('Share on')));
+        });
+      });
+    }
+  });
+
+  group('Substack', () {
+    final document = load('substack');
+
+    test('a picture in its wrappers is one figure, at the right size, with its caption', () {
+      final figure = document.blocks.whereType<Figure>().single;
+      expect(figure.picture.url.toString(), contains('w_1456'));
+      expect(figure.picture.url.toString(), contains('f_webp'));
+      expect(figure.picture.alt, 'A diagram of the liver');
+      expect(figure.picture.aspectRatio, closeTo(1456 / 816, 1e-9));
+      expect(figure.picture.link, isNull, reason: 'its link is only a bigger copy');
+      expect(_inlineText(figure.caption), 'The liver, doing fine.');
+    });
+
+    test('footnotes, including one of two paragraphs', () {
+      expect(document.footnoteRefs.map((r) => r.label), ['1', '2']);
+      final second = document.footnotes[document.footnoteRefs.last.id]!;
+      expect(second.blocks, hasLength(2));
+      expect(textOf(second.blocks), contains('ligaments'));
+      expect(
+        textOf(document.footnotes['footnote-1']!.blocks),
+        'It regrows. Try that with a kidney.',
+      );
+    });
+
+    test('equations stored as data are math', () {
+      expect(
+        document.blocks.whereType<MathBlock>().single.tex,
+        r'\sqrt{25 \times 80000} \approx 1414',
+      );
+    });
+  });
+
+  group('kramdown (Jekyll)', () {
+    final document = load('kramdown');
+
+    test('footnotes, without their back links', () {
+      expect(document.footnoteRefs.map((r) => r.label), ['1', '2']);
+      expect(textOf(document.footnotes['fn:1']!.blocks), 'It’s not clear why this doesn’t exist.');
+    });
+
+    test('math inside a footnote', () {
+      final note = document.footnotes['fn:2']!.blocks.single as Paragraph;
+      expect(
+        note.inlines.whereType<MathInline>().single.tex,
+        r'\sqrt{25 \times 80000} \approx 1414',
+      );
+    });
+
+    test('a relative picture resolves against the post', () {
+      expect(
+        document.pictures.single.url,
+        Uri.parse('https://dynomight.example/img/feed-readers/traditional.png'),
+      );
+    });
+
+    test('a link to a heading scrolls; a link to another post does not', () {
+      final links = document.blocks
+          .whereType<Paragraph>()
+          .expand((p) => p.inlines)
+          .whereType<TextRun>()
+          .map((r) => r.link)
+          .whereType<Link>()
+          .toList();
+      expect(links.first.anchor, 'the-central-tension');
+      expect(links.last.anchor, isNull);
+      expect(links.last.url, Uri.parse('https://dynomight.example/ranking/'));
+      final heading = document.blocks.indexWhere((b) => b is Heading);
+      expect(document.anchors['the-central-tension'], heading);
+    });
+
+    test('a quote in a list, and a list in that', () {
+      final list = document.blocks.whereType<ListBlock>().first;
+      expect(list.ordered, isTrue);
+      final quote = list.items[1].whereType<Quote>().single;
+      expect(quote.blocks.whereType<ListBlock>(), hasLength(1));
+    });
+
+    test('expandy boxes', () {
+      final details = document.blocks.whereType<Details>().single;
+      expect(_inlineText(details.summary), 'Click to expand');
+      expect(textOf(details.blocks), 'Hidden details.');
+    });
+  });
+
+  group('WordPress', () {
+    final document = load('wordpress');
+
+    test('a lazy-loaded picture is found once, not twice', () {
+      final pictures = document.pictures.toList();
+      expect(pictures, hasLength(1));
+      expect(
+        pictures.single.url,
+        Uri.parse('https://gardenblog.example/wp-content/uploads/2026/12/apple-1024x683.jpg'),
+      );
+    });
+
+    test('easy-footnotes', () {
+      final ref = document.footnoteRefs.single;
+      expect(ref.label, '1');
+      expect(textOf(document.footnotes[ref.id]!.blocks), 'Not all trees, but most fruit trees.');
+    });
+
+    test('superscript that is not a footnote stays superscript', () {
+      final runs = document.blocks
+          .whereType<Paragraph>()
+          .expand((p) => p.inlines)
+          .whereType<TextRun>();
+      expect(runs.where((r) => r.has(Marks.superscript)).single.text, 'superscript');
+      expect(runs.where((r) => r.has(Marks.subscript)).single.text, '2');
+    });
+
+    test('a video becomes a link to it', () {
+      final embed = document.blocks.whereType<Embed>().single;
+      expect(embed.kind, 'Video');
+      expect(embed.url.host, 'www.youtube.com');
+    });
+  });
+
+  group('math', () {
+    final document = load('mathjax');
+
+    test('MathJax scripts and KaTeX, inline and display', () {
+      final first = document.blocks.first as Paragraph;
+      expect(first.inlines.whereType<MathInline>().map((m) => m.tex), ['T_k', 'A']);
+      expect(document.blocks.whereType<MathBlock>().map((m) => m.tex), [
+        r'\beta_{j+1} v_{j+1} = A v_j - \alpha_j v_j - \beta_j v_{j-1}',
+        r'\|x\|_2 = 1',
+        r'\lambda_{\max}(T_k) \le \lambda_{\max}(A)',
+      ]);
+    });
+
+    test('a dollar sign is money, and code is left alone', () {
+      expect(textOf(document.blocks), contains(r'It costs $5 a month'));
+      final code = document.blocks.whereType<CodeBlock>().single;
+      expect(code.text, contains(r'# \( not math \)'));
+      expect(code.text, startsWith('for j in range(k):\n    w = A @ v[j]'));
+      final inline = (document.blocks.last as Paragraph).inlines.whereType<TextRun>().firstWhere(
+        (r) => r.has(Marks.code),
+      );
+      expect(inline.text, 'a  b', reason: 'spaces in code are kept');
+    });
+  });
+
+  group('tables', () {
+    final document = load('tables');
+
+    test('header, cells holding lists and pictures, merged cells, caption', () {
+      final table = document.blocks.whereType<TableBlock>().first;
+      expect(table.rows, hasLength(4));
+      expect(table.rows.first.cells.every((c) => c.header), isTrue);
+      expect(table.columnCount, 3);
+      expect(table.rows[2].cells[2].blocks.single, isA<ListBlock>());
+      expect(table.rows[3].cells.first.span, 2);
+      expect(_inlineText(table.caption), 'Survey results');
+      expect(document.pictures.first.url, Uri.parse('https://data.example/blog/chart.svg'));
+    });
+
+    test('a table in a figure keeps the figure caption', () {
+      final table = document.blocks.whereType<TableBlock>().last;
+      expect(_inlineText(table.caption), 'A table in a figure');
+    });
+
+    test('protocol-relative and 2x pictures, among words', () {
+      final paragraph = document.blocks.whereType<Paragraph>().last;
+      final picture = paragraph.inlines.whereType<PictureInline>().single.picture;
+      expect(picture.url, Uri.parse('https://cdn.data.example/a@2x.png'));
+    });
+
+    test('an empty paragraph is dropped', () {
+      expect(
+        document.blocks.whereType<Paragraph>().where((p) => _inlineText(p.inlines).trim().isEmpty),
+        isEmpty,
+      );
+    });
+  });
+
+  group('hand-written', () {
+    final document = load('plain');
+
+    test('whitespace collapses as a browser would', () {
+      expect(textOf([document.blocks.first]), startsWith('Plain essay with odd whitespace'));
+    });
+
+    test('a footnote that is a plain paragraph, its label without brackets', () {
+      final ref = document.footnoteRefs.single;
+      expect(ref.label, '1');
+      expect(textOf(document.footnotes[ref.id]!.blocks), contains('plain paragraph'));
+    });
+  });
+
+  group('srcset', () {
+    test('URLs with commas in them', () {
+      final candidates = parseSrcset(
+        'https://cdn/x/w_424,c_limit/a.png 424w, https://cdn/x/w_848,c_limit/a.png 848w',
+      );
+      expect(candidates.map((c) => c.url), [
+        'https://cdn/x/w_424,c_limit/a.png',
+        'https://cdn/x/w_848,c_limit/a.png',
+      ]);
+      expect(candidates.map((c) => c.width), [424, 848]);
+    });
+
+    test('the smallest that is big enough, else the biggest', () {
+      final candidates = parseSrcset('s.png 300w, m.png 1500w, l.png 3000w');
+      expect(chooseFromSrcset(candidates, 1400), 'm.png');
+      expect(chooseFromSrcset(candidates, 4000), 'l.png');
+    });
+  });
+}
+
+/// The anchors of every link that points inside the post.
+Iterable<String> _anchorLinks(Document document) sync* {
+  Iterable<Inline> inlinesOf(Block block) => switch (block) {
+    Paragraph(:final inlines) || Heading(:final inlines) => inlines,
+    Quote(:final blocks) || Details(:final blocks) => blocks.expand(inlinesOf),
+    ListBlock(:final items) => items.expand((i) => i).expand(inlinesOf),
+    _ => const [],
+  };
+  final all = [...document.blocks, for (final n in document.footnotes.values) ...n.blocks];
+  for (final inline in all.expand(inlinesOf)) {
+    if (inline case TextRun(link: Link(:final anchor?))) yield anchor;
+  }
+}

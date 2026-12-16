@@ -11,9 +11,9 @@ String dataFolder() {
   return folder.path;
 }
 
-/// Opens [url] in your default browser.
+/// Opens [url] in your default browser (or, for a mailto: link, your mail app).
 Future<void> openInBrowser(Uri url) async {
-  if (url.scheme != 'http' && url.scheme != 'https') return;
+  if (!['http', 'https', 'mailto'].contains(url.scheme)) return;
   try {
     await Process.start('xdg-open', ['$url'], mode: ProcessStartMode.detached);
   } on ProcessException {

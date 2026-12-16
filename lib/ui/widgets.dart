@@ -92,7 +92,10 @@ class Hairline extends StatelessWidget {
 /// Thin scrollbars in the theme's colors, and drag-to-scroll with a mouse off
 /// (a desktop selects text by dragging).
 class QuietScrollBehavior extends ScrollBehavior {
-  const QuietScrollBehavior();
+  const QuietScrollBehavior({this.hidden = false});
+
+  /// Keeps the scrollbar out of sight (while reading, with the chrome faded).
+  final bool hidden;
 
   @override
   Set<PointerDeviceKind> get dragDevices => {PointerDeviceKind.touch, PointerDeviceKind.trackpad};
@@ -102,8 +105,11 @@ class QuietScrollBehavior extends ScrollBehavior {
     if (details.direction == AxisDirection.left || details.direction == AxisDirection.right) {
       return child;
     }
-    return QuietScrollbar(controller: details.controller, child: child);
+    return QuietScrollbar(controller: details.controller, hidden: hidden, child: child);
   }
+
+  @override
+  bool shouldNotify(QuietScrollBehavior oldDelegate) => hidden != oldDelegate.hidden;
 }
 
 /// The scrollbar: a thin thumb that shows while scrolling. [hidden]

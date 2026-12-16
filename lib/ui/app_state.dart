@@ -6,6 +6,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../core/appearance.dart';
+import '../core/store.dart';
+import '../platform/picture_cache.dart';
 import '../platform/window.dart';
 import 'library.dart';
 
@@ -18,11 +20,26 @@ enum LarderPage {
 }
 
 class AppState extends ChangeNotifier {
-  AppState({required this.library, required this.window, this.appearance = const Appearance()});
+  AppState({
+    required this.library,
+    required this.window,
+    required this.pictures,
+    this.appearance = const Appearance(),
+  });
 
   final Library library;
   final AppWindow window;
+  final PictureCache pictures;
   final Appearance appearance;
+
+  /// The post open in the reader, or null for the list.
+  Post? get reading => _reading;
+  Post? _reading;
+
+  /// Whether the top bar and scrollbar have faded out (while reading, after
+  /// you scroll; moving the mouse brings them back).
+  bool get chromeHidden => _chromeHidden;
+  bool _chromeHidden = false;
 
   LarderPage get page => _page;
   LarderPage _page = LarderPage.posts;
@@ -38,8 +55,35 @@ class AppState extends ChangeNotifier {
   }
 
   void show(LarderPage page) {
-    if (page == _page) return;
+    if (page == _page && _reading == null) return;
     _page = page;
+    _reading = null;
+    _chromeHidden = false;
+    notifyListeners();
+  }
+
+  void openPost(Post post) {
+    _reading = post;
+    _subscribing = false;
+    notifyListeners();
+  }
+
+  void closePost() {
+    if (_reading == null) return;
+    _reading = null;
+    _chromeHidden = false;
+    notifyListeners();
+  }
+
+  void hideChrome() {
+    if (_chromeHidden || _reading == null) return;
+    _chromeHidden = true;
+    notifyListeners();
+  }
+
+  void showChrome() {
+    if (!_chromeHidden) return;
+    _chromeHidden = false;
     notifyListeners();
   }
 

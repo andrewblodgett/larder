@@ -7,11 +7,14 @@ environment:
   sdk: ^3.14.2
 
 dependencies:
+  crypto: ^3.0.8
   flutter:
     sdk: flutter
+  flutter_math_fork: ^0.7.4
+  flutter_svg: ^2.6.0
   html: ^0.15.8
   sqlite3: ^3.9.3
-  xml: ^7.2.0
+  xml: '>=6.5.0 <8.0.0'
 
 dev_dependencies:
   flutter_test:

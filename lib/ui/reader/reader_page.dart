@@ -1,0 +1,467 @@
+/// Reading one post.
+///
+/// The post's HTML becomes a [Document] on a background isolate, then is
+/// drawn in the reading column. Around it, as little as possible: the top bar
+/// fades away as you scroll and comes back when the mouse moves.
+///
+/// It remembers where you stopped: the block at the top of the window and how
+/// far into it, saved a moment after you stop scrolling and when you leave,
+/// so coming back (even after the window changed width) puts you there.
+///
+///     Esc        back to the list (or close a footnote or picture)
+///     Space, Page Down / Shift+Space, Page Up      a screen down / up
+///     ↓ j / ↑ k  a little down / up            Home, End   top, bottom
+///     Ctrl+Enter open the post in your browser
+library;
+
+import 'dart:async';
+import 'dart:isolate';
+import 'dart:math' as math;
+
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+
+import '../../core/dates.dart';
+import '../../core/document.dart';
+import '../../core/from_html.dart';
+import '../../core/store.dart';
+import '../../platform/picture_cache.dart';
+import '../../platform/places.dart';
+import '../app_state.dart';
+import '../column.dart';
+import '../look.dart';
+import '../widgets.dart';
+import 'blocks.dart';
+import 'picture.dart';
+import 'scope.dart';
+
+/// How long the pointer may be off a footnote and its popover before the
+/// popover closes, so moving from one to the other does not close it.
+const _footnoteGrace = Duration(milliseconds: 300);
+
+/// Converts a post on another isolate. A top-level function, so the closure
+/// sent to the isolate holds only the HTML and the address: a closure made
+/// inside a widget's method can carry the widget along, which cannot be sent.
+Future<Document> _readInBackground(String html, Uri url) =>
+    Isolate.run(() => documentFromHtml(html, url));
+
+class ReaderPage extends StatefulWidget {
+  const ReaderPage({super.key, required this.app, required this.post});
+
+  final AppState app;
+  final Post post;
+
+  @override
+  State<ReaderPage> createState() => _ReaderPageState();
+}
+
+class _OpenNote {
+  _OpenNote(this.ref, this.anchor, {required this.pinned});
+
+  final FootnoteRef ref;
+  final Rect anchor;
+  final bool pinned;
+}
+
+class _ReaderPageState extends State<ReaderPage> {
+  Document? _document;
+  String? _error;
+
+  final _scroll = ScrollController();
+  final _focus = FocusNode(debugLabel: 'reader');
+  final _stackKey = GlobalKey();
+  final _contentKey = GlobalKey();
+  var _blockKeys = <GlobalKey>[];
+
+  Uri? _hoveredLink;
+  _OpenNote? _note;
+  Timer? _noteTimer;
+  (Picture, PictureData)? _fullPicture;
+  Timer? _saveTimer;
+
+  Store get _store => widget.app.library.store;
+  Uri get _postUrl => widget.post.url ?? Uri.parse('https://localhost/');
+
+  @override
+  void initState() {
+    super.initState();
+    _focus.requestFocus();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final html = _store.postHtml(widget.post.id) ?? '';
+    final url = _postUrl;
+    try {
+      final document = await _readInBackground(html, url);
+      if (!mounted) return;
+      setState(() {
+        _document = document;
+        _blockKeys = [for (var i = 0; i < document.blocks.length; i++) GlobalKey()];
+      });
+      WidgetsBinding.instance.addPostFrameCallback((_) => _restorePosition());
+    } on Object catch (error) {
+      if (mounted) setState(() => _error = '$error');
+    }
+  }
+
+  @override
+  void dispose() {
+    _savePosition();
+    _saveTimer?.cancel();
+    _noteTimer?.cancel();
+    _scroll.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  // --- where you are in the post ---
+
+  /// A block's top and height, in the scrolling content's coordinates.
+  ({double top, double height})? _blockBox(int index) {
+    if (index < 0 || index >= _blockKeys.length) return null;
+    final box = _blockKeys[index].currentContext?.findRenderObject() as RenderBox?;
+    final content = _contentKey.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null || content == null || !box.attached) return null;
+    return (top: box.localToGlobal(Offset.zero, ancestor: content).dy, height: box.size.height);
+  }
+
+  void _restorePosition() {
+    final saved = _store.position(widget.post.id);
+    if (saved == null || !_scroll.hasClients) return;
+    final box = _blockBox(saved.block);
+    if (box == null) return;
+    final target = box.top + saved.fraction * box.height;
+    _scroll.jumpTo(target.clamp(0, _scroll.position.maxScrollExtent));
+  }
+
+  void _scheduleSave() {
+    _saveTimer?.cancel();
+    _saveTimer = Timer(const Duration(seconds: 1), _savePosition);
+  }
+
+  void _savePosition() {
+    if (_document == null || !_scroll.hasClients) return;
+    final offset = _scroll.offset;
+    for (var i = 0; i < _blockKeys.length; i++) {
+      final box = _blockBox(i);
+      if (box == null) continue;
+      if (box.top + box.height > offset) {
+        final fraction = box.height == 0 ? 0.0 : ((offset - box.top) / box.height).clamp(0.0, 1.0);
+        _store.savePosition(widget.post.id, block: i, fraction: fraction);
+        return;
+      }
+    }
+  }
+
+  void _scrollToBlock(int index) {
+    final box = _blockBox(index);
+    if (box == null || !_scroll.hasClients) return;
+    _scroll.animateTo(
+      (box.top - 24).clamp(0, _scroll.position.maxScrollExtent),
+      duration: const Duration(milliseconds: 280),
+      curve: Curves.easeOutCubic,
+    );
+  }
+
+  // --- links, footnotes, pictures ---
+
+  void _followLink(Link link) {
+    final anchor = link.anchor;
+    final document = _document;
+    if (anchor != null && document != null) {
+      final block = document.anchors[anchor];
+      if (block != null) {
+        _closeNote();
+        _scrollToBlock(block);
+        return;
+      }
+    }
+    final other = _store.postAt(link.url);
+    if (other != null && other.id != widget.post.id) {
+      widget.app.openPost(other);
+      return;
+    }
+    openInBrowser(link.url);
+  }
+
+  void _showNote(FootnoteRef ref, Rect anchor, {required bool pin}) {
+    _noteTimer?.cancel();
+    final open = _note;
+    // Clicking the reference of a pinned footnote closes it.
+    if (pin && open != null && open.pinned && open.ref.id == ref.id) {
+      _closeNote();
+      return;
+    }
+    if (!pin && open != null && open.pinned) return; // a pinned one stays
+    setState(() => _note = _OpenNote(ref, anchor, pinned: pin));
+  }
+
+  void _leaveNote() {
+    if (_note == null || _note!.pinned) return;
+    _noteTimer?.cancel();
+    _noteTimer = Timer(_footnoteGrace, _closeNote);
+  }
+
+  void _closeNote() {
+    _noteTimer?.cancel();
+    if (_note != null && mounted) setState(() => _note = null);
+  }
+
+  Future<void> _showPicture(Picture picture) async {
+    try {
+      final data = await widget.app.pictures.load(picture.url);
+      if (mounted) setState(() => _fullPicture = (picture, data));
+    } on PictureError {
+      // It showed, so it loaded; if the cache lost it since, do nothing.
+    }
+  }
+
+  // --- keys ---
+
+  KeyEventResult _onKey(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) return KeyEventResult.ignored;
+    final key = event.logicalKey;
+    final keyboard = HardwareKeyboard.instance;
+    if (key == LogicalKeyboardKey.escape) {
+      if (_fullPicture != null) {
+        setState(() => _fullPicture = null);
+      } else if (_note != null) {
+        _closeNote();
+      } else {
+        widget.app.closePost();
+      }
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.enter && keyboard.isControlPressed) {
+      final url = widget.post.url;
+      if (url != null) openInBrowser(url);
+      return KeyEventResult.handled;
+    }
+    if (!_scroll.hasClients) return KeyEventResult.ignored;
+    final page = _scroll.position.viewportDimension * 0.88;
+    final shift = keyboard.isShiftPressed;
+    final double? by = switch (key) {
+      LogicalKeyboardKey.space => shift ? -page : page,
+      LogicalKeyboardKey.pageDown => page,
+      LogicalKeyboardKey.pageUp => -page,
+      LogicalKeyboardKey.arrowDown || LogicalKeyboardKey.keyJ => 64,
+      LogicalKeyboardKey.arrowUp || LogicalKeyboardKey.keyK => -64,
+      LogicalKeyboardKey.home => -double.infinity,
+      LogicalKeyboardKey.end => double.infinity,
+      _ => null,
+    };
+    if (by == null) return KeyEventResult.ignored;
+    final position = _scroll.position;
+    final target = (position.pixels + by).clamp(0.0, position.maxScrollExtent);
+    widget.app.hideChrome();
+    _scroll.animateTo(target, duration: const Duration(milliseconds: 160), curve: Curves.easeOut);
+    return KeyEventResult.handled;
+  }
+
+  // --- drawing ---
+
+  @override
+  Widget build(BuildContext context) {
+    final look = Look.of(context);
+    final document = _document;
+    return Focus(
+      focusNode: _focus,
+      onKeyEvent: _onKey,
+      child: Stack(
+        key: _stackKey,
+        children: [
+          Positioned.fill(
+            child: document == null
+                ? _waiting(look)
+                : ReaderScope(
+                    document: document,
+                    body: look.type.body,
+                    pictures: widget.app.pictures,
+                    onLink: _followLink,
+                    onHoverLink: (url) => setState(() => _hoveredLink = url),
+                    onFootnote: _showNote,
+                    onLeaveFootnote: _leaveNote,
+                    onPicture: _showPicture,
+                    child: _article(look, document),
+                  ),
+          ),
+          if (_hoveredLink != null) _statusLine(look, _hoveredLink!),
+          if (_note != null && document != null) ..._popover(look, document, _note!),
+          if (_fullPicture != null)
+            Positioned.fill(
+              child: FullPicture(
+                picture: _fullPicture!.$1,
+                data: _fullPicture!.$2,
+                onClose: () => setState(() => _fullPicture = null),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _waiting(Look look) => Center(
+    child: Text(
+      _error == null ? '' : 'This post could not be read: $_error',
+      style: look.type.caption,
+    ),
+  );
+
+  Widget _article(Look look, Document document) {
+    final post = widget.post;
+    final width = contentWidth(look);
+    return NotificationListener<ScrollNotification>(
+      onNotification: (notification) {
+        // Only the page's own scrolling, not a table or code block's.
+        if (notification.depth == 0 && notification is ScrollUpdateNotification) {
+          if (notification.dragDetails != null || notification.scrollDelta != null) {
+            widget.app.hideChrome();
+          }
+          _scheduleSave();
+        }
+        return false;
+      },
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final columnWidth = math.min(width, constraints.maxWidth);
+          final side = (constraints.maxWidth - columnWidth) / 2 + contentMargin;
+          return ListenableBuilder(
+            listenable: widget.app,
+            builder: (context, child) => ScrollConfiguration(
+              behavior: QuietScrollBehavior(hidden: widget.app.chromeHidden),
+              child: child!,
+            ),
+            child: SingleChildScrollView(
+              controller: _scroll,
+              child: Padding(
+                key: _contentKey,
+                padding: EdgeInsets.fromLTRB(side, 56, side, 160),
+                child: SelectableRegion(
+                  selectionControls: emptyTextSelectionControls,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(post.title, style: look.type.display.copyWith(fontSize: 32)),
+                      const SizedBox(height: 10),
+                      _byline(look, post),
+                      const SizedBox(height: 40),
+                      for (var i = 0; i < document.blocks.length; i++)
+                        KeyedSubtree(
+                          key: _blockKeys[i],
+                          child: BlockView(
+                            document.blocks[i],
+                            last: i == document.blocks.length - 1,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _byline(Look look, Post post) {
+    final url = post.url;
+    return Wrap(
+      spacing: 14,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        Text(post.blogTitle, style: look.type.label.copyWith(color: look.colors.detail)),
+        Text(ago(post.published), style: look.type.caption.copyWith(color: look.colors.faint)),
+        if (url != null)
+          TextLink(
+            'Open in browser',
+            style: look.type.caption.copyWith(color: look.colors.faint),
+            onTap: () => openInBrowser(url),
+          ),
+      ],
+    );
+  }
+
+  /// Where a hovered link goes, in small text at the bottom of the window,
+  /// like a browser's status line.
+  Widget _statusLine(Look look, Uri url) {
+    final inside = url.removeFragment() == _postUrl.removeFragment() && url.hasFragment;
+    final text = inside
+        ? 'In this post'
+        : (url.scheme == 'mailto' ? url.path : url.host.replaceFirst(RegExp(r'^www\.'), ''));
+    return Positioned(
+      left: 12,
+      bottom: 10,
+      child: IgnorePointer(
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+          decoration: BoxDecoration(
+            color: look.colors.ground,
+            borderRadius: BorderRadius.circular(4),
+            border: Border.all(color: look.colors.rule),
+          ),
+          child: Text(text, style: look.type.caption),
+        ),
+      ),
+    );
+  }
+
+  /// The footnote's popover, near its reference: below it if there is room,
+  /// else above. While pinned, a click anywhere else closes it.
+  List<Widget> _popover(Look look, Document document, _OpenNote note) {
+    final footnote = document.footnotes[note.ref.id];
+    final stack = _stackKey.currentContext?.findRenderObject() as RenderBox?;
+    if (footnote == null || stack == null) return const [];
+    final size = stack.size;
+    final anchor = note.anchor.shift(-stack.localToGlobal(Offset.zero));
+    final width = math.min(500.0, size.width - 32);
+    final left = (anchor.center.dx - width / 2).clamp(16.0, size.width - width - 16);
+    const maxHeight = 340.0;
+    final below = size.height - anchor.bottom > maxHeight + 24 || anchor.top < size.height / 2;
+    final body = look.type.body;
+    final popover = MouseRegion(
+      onEnter: (_) => _noteTimer?.cancel(),
+      onExit: (_) => _leaveNote(),
+      child: Container(
+        width: width,
+        constraints: const BoxConstraints(maxHeight: maxHeight),
+        decoration: BoxDecoration(
+          color: look.colors.ground,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: look.colors.rule),
+          boxShadow: const [
+            BoxShadow(color: Color(0x66000000), blurRadius: 24, offset: Offset(0, 8)),
+          ],
+        ),
+        child: ReaderScope(
+          document: document,
+          body: body.copyWith(fontSize: body.fontSize! * 0.84, height: 1.5),
+          pictures: widget.app.pictures,
+          onLink: _followLink,
+          onHoverLink: (url) => setState(() => _hoveredLink = url),
+          onFootnote: _showNote,
+          onLeaveFootnote: _leaveNote,
+          onPicture: _showPicture,
+          inFootnote: true,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
+            child: BlockList(footnote.blocks),
+          ),
+        ),
+      ),
+    );
+    return [
+      if (note.pinned)
+        Positioned.fill(
+          child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: _closeNote),
+        ),
+      Positioned(
+        left: left,
+        top: below ? anchor.bottom + 6 : null,
+        bottom: below ? null : size.height - anchor.top + 6,
+        child: popover,
+      ),
+    ];
+  }
+}

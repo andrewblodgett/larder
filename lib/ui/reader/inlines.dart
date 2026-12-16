@@ -1,0 +1,200 @@
+/// Runs of text, links, footnote references and math, drawn as one paragraph
+/// of rich text.
+library;
+
+import 'package:flutter/gestures.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_math_fork/flutter_math.dart';
+
+import '../../core/document.dart';
+import '../look.dart';
+import 'picture.dart';
+import 'scope.dart';
+
+/// A paragraph (or heading, caption, cell) of [inlines] in [style].
+///
+/// Stateful because each link needs a gesture recognizer, which must be
+/// disposed when the paragraph goes.
+class RichInlines extends StatefulWidget {
+  const RichInlines(this.inlines, {super.key, required this.style, this.textAlign});
+
+  final List<Inline> inlines;
+  final TextStyle style;
+  final TextAlign? textAlign;
+
+  @override
+  State<RichInlines> createState() => _RichInlinesState();
+}
+
+class _RichInlinesState extends State<RichInlines> {
+  final _recognizers = <TapGestureRecognizer>[];
+
+  @override
+  void dispose() {
+    _disposeRecognizers();
+    super.dispose();
+  }
+
+  void _disposeRecognizers() {
+    for (final recognizer in _recognizers) {
+      recognizer.dispose();
+    }
+    _recognizers.clear();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    _disposeRecognizers();
+    final scope = ReaderScope.of(context);
+    final look = Look.of(context);
+    return Text.rich(
+      TextSpan(
+        style: widget.style,
+        children: [for (final inline in widget.inlines) _span(inline, scope, look)],
+      ),
+      textAlign: widget.textAlign,
+    );
+  }
+
+  InlineSpan _span(Inline inline, ReaderScope scope, Look look) => switch (inline) {
+    TextRun() => _text(inline, scope, look),
+    FootnoteRef() => WidgetSpan(
+      alignment: PlaceholderAlignment.baseline,
+      baseline: TextBaseline.alphabetic,
+      child: FootnoteMark(ref: inline, style: widget.style),
+    ),
+    MathInline(:final tex) => WidgetSpan(
+      alignment: PlaceholderAlignment.middle,
+      child: MathText(tex, style: widget.style, display: false),
+    ),
+    PictureInline(:final picture, :final link) => WidgetSpan(
+      alignment: PlaceholderAlignment.middle,
+      child: PictureView(picture, inline: true, link: link),
+    ),
+    LineBreak() => const TextSpan(text: '\n'),
+  };
+
+  InlineSpan _text(TextRun run, ReaderScope scope, Look look) {
+    var style = const TextStyle();
+    if (run.has(Marks.italic)) style = style.copyWith(fontStyle: FontStyle.italic);
+    if (run.has(Marks.bold)) style = style.copyWith(fontWeight: FontWeight.w600);
+    if (run.has(Marks.strike)) style = style.copyWith(decoration: TextDecoration.lineThrough);
+    if (run.has(Marks.underline)) style = style.copyWith(decoration: TextDecoration.underline);
+    if (run.has(Marks.small)) style = style.copyWith(fontSize: widget.style.fontSize! * 0.85);
+    if (run.has(Marks.code)) {
+      style = style.copyWith(
+        fontFamily: look.appearance.figuresFont,
+        fontFamilyFallback: const [],
+        fontSize: widget.style.fontSize! * 0.82,
+        backgroundColor: look.colors.rule.withValues(alpha: 0.6),
+      );
+    }
+    final link = run.link;
+    if (link != null) {
+      style = style.copyWith(
+        decoration: TextDecoration.underline,
+        decorationColor: look.colors.faint,
+        decorationThickness: 1,
+      );
+    }
+    // Superscript and subscript are raised or lowered small text, which a
+    // TextSpan cannot do, so they are widgets (and so not links).
+    if (run.has(Marks.superscript) || run.has(Marks.subscript)) {
+      final up = run.has(Marks.superscript);
+      final size = widget.style.fontSize! * 0.7;
+      return WidgetSpan(
+        alignment: PlaceholderAlignment.baseline,
+        baseline: TextBaseline.alphabetic,
+        child: Transform.translate(
+          offset: Offset(0, up ? -size * 0.55 : size * 0.3),
+          child: Text(run.text, style: widget.style.merge(style).copyWith(fontSize: size)),
+        ),
+      );
+    }
+    if (link == null) return TextSpan(text: run.text, style: style);
+    final recognizer = TapGestureRecognizer()..onTap = () => scope.onLink(link);
+    _recognizers.add(recognizer);
+    return TextSpan(
+      text: run.text,
+      style: style,
+      recognizer: recognizer,
+      mouseCursor: SystemMouseCursors.click,
+      onEnter: (_) => scope.onHoverLink(link.url),
+      onExit: (_) => scope.onHoverLink(null),
+    );
+  }
+}
+
+/// A footnote's number, raised. Pointing at it shows the footnote; clicking
+/// keeps it open.
+class FootnoteMark extends StatelessWidget {
+  const FootnoteMark({super.key, required this.ref, required this.style});
+
+  final FootnoteRef ref;
+  final TextStyle style;
+
+  Rect _where(BuildContext context) {
+    final box = context.findRenderObject()! as RenderBox;
+    return box.localToGlobal(Offset.zero) & box.size;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scope = ReaderScope.of(context);
+    final look = Look.of(context);
+    final size = style.fontSize! * 0.68;
+    final mark = Transform.translate(
+      offset: Offset(0, -size * 0.6),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 1.5),
+        child: Text(
+          ref.label,
+          style: style.copyWith(
+            fontSize: size,
+            color: look.colors.detail,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        ),
+      ),
+    );
+    if (scope.inFootnote) return mark;
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => scope.onFootnote(ref, _where(context), pin: false),
+      onExit: (_) => scope.onLeaveFootnote(),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => scope.onFootnote(ref, _where(context), pin: true),
+        child: mark,
+      ),
+    );
+  }
+}
+
+/// TeX, typeset. If it cannot be (a command the typesetter lacks), the source
+/// is shown instead, so nothing is lost.
+class MathText extends StatelessWidget {
+  const MathText(this.tex, {super.key, required this.style, required this.display});
+
+  final String tex;
+  final TextStyle style;
+  final bool display;
+
+  @override
+  Widget build(BuildContext context) {
+    final look = Look.of(context);
+    return Math.tex(
+      tex,
+      mathStyle: display ? MathStyle.display : MathStyle.text,
+      textStyle: style.copyWith(fontFamily: null, fontFamilyFallback: const []),
+      onErrorFallback: (error) => Text(
+        display ? tex : ' $tex ',
+        style: style.copyWith(
+          fontFamily: look.appearance.figuresFont,
+          fontSize: style.fontSize! * 0.82,
+          color: look.colors.detail,
+        ),
+      ),
+    );
+  }
+}

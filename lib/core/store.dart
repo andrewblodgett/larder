@@ -297,16 +297,25 @@ class Store {
   /// The newest posts across every blog. Milestone 3 replaces this flat list
   /// (the 2nd law forbids it as a home screen); it is the "plain list" that
   /// shows milestone 1 works.
-  List<Post> recentPosts({int limit = 200}) => [
-    for (final row in _db.select(
-      '''
+  List<Post> recentPosts({int limit = 200}) =>
+      _posts('ORDER BY posts.published DESC LIMIT ?', [limit]);
+
+  Post? post(int postId) => _posts('WHERE posts.id = ?', [postId]).firstOrNull;
+
+  /// The post at [url], if it is from a blog you follow, so a link to it can
+  /// open in the reader. Matches with or without a trailing slash.
+  Post? postAt(Uri url) {
+    final address = url.removeFragment().toString();
+    final other = address.endsWith('/') ? address.substring(0, address.length - 1) : '$address/';
+    return _posts('WHERE posts.url IN (?, ?)', [address, other]).firstOrNull;
+  }
+
+  List<Post> _posts(String where, List<Object?> parameters) => [
+    for (final row in _db.select('''
       SELECT posts.id, posts.feed_id, feeds.title AS blog, posts.title, posts.url,
              posts.published, posts.word_count
-      FROM posts JOIN feeds ON feeds.id = posts.feed_id
-      ORDER BY posts.published DESC LIMIT ?
-    ''',
-      [limit],
-    ))
+      FROM posts JOIN feeds ON feeds.id = posts.feed_id $where
+    ''', parameters))
       Post(
         id: row['id'] as int,
         blogId: row['feed_id'] as int,
@@ -317,6 +326,25 @@ class Store {
         wordCount: row['word_count'] as int,
       ),
   ];
+
+  /// Where you stopped reading [postId]: the top-level block at the top of
+  /// the window, and how far down that block (0 to 1).
+  ({int block, double fraction})? position(int postId) {
+    final row = _db.select('SELECT paragraph, offset FROM positions WHERE post_id = ?', [
+      postId,
+    ]).firstOrNull;
+    if (row == null) return null;
+    return (block: row['paragraph'] as int, fraction: (row['offset'] as num).toDouble());
+  }
+
+  void savePosition(int postId, {required int block, required double fraction, DateTime? at}) {
+    _db.execute(
+      'INSERT INTO positions (post_id, paragraph, offset, at) VALUES (?, ?, ?, ?) '
+      'ON CONFLICT (post_id) DO UPDATE SET paragraph = excluded.paragraph, '
+      'offset = excluded.offset, at = excluded.at',
+      [postId, block, fraction, (at ?? DateTime.now()).millisecondsSinceEpoch],
+    );
+  }
 
   String? postHtml(int postId) =>
       _db.select('SELECT html FROM posts WHERE id = ?', [postId]).firstOrNull?['html'] as String?;

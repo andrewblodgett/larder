@@ -5,9 +5,8 @@ endless river of posts: a menu, not an inbox. The design comes from Dynomight's
 "Feed readers have colossal screaming design issues"; [PLAN.md](PLAN.md) has the
 whole plan, and where things stand.
 
-It is early. Milestone 1 (this): subscribe to blogs and see their newest posts in
-one plain list. Posts open in your browser until the reader arrives in
-milestone 2.
+It is early. So far you can subscribe to blogs, see their newest posts in one plain
+list, and read them in Larder itself, with pictures, footnotes, tables and math.
 
 ## Installing
 
@@ -33,6 +32,20 @@ alone for longer each time, and says why on the Blogs page.
 | Ctrl+1, Ctrl+2 | Posts, Blogs |
 | F11 | full screen |
 | Ctrl+Q | quit |
+
+Click a post to read it. The bar at the top fades while you scroll and comes back
+when you move the mouse. Larder remembers where you stopped and opens the post
+there next time. Hover a footnote mark to see the note, or click it to keep the note
+open; click a picture to see it full-window. Links to posts from blogs you follow
+open in Larder, and everything else opens in your browser.
+
+| Keys while reading | Does |
+|---|---|
+| Space, Page Down / Page Up | a screen down / up |
+| j, k, ↓, ↑ | a little down / up |
+| Home, End | top, bottom |
+| Ctrl+Enter | open the post in your browser |
+| Esc | close a note or picture, then the post |
 
 On a desktop that can blur what is behind a window, such as COSMIC, the
 background is frosted glass.

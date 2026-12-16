@@ -3,6 +3,8 @@
 //
 //     XDG_DATA_HOME=/tmp/larder-demo dart run tool/seed_demo.dart
 //     XDG_DATA_HOME=/tmp/larder-demo build/linux/x64/debug/bundle/larder
+import 'dart:io';
+
 import 'package:larder/core/feed.dart';
 import 'package:larder/core/store.dart';
 import 'package:larder/platform/places.dart';
@@ -48,5 +50,34 @@ void main() {
       ),
     );
   });
+  // The reader's test posts (test/fixtures), each marked up the way one
+  // publishing tool does it. Their pictures point at made-up addresses, so
+  // they show how a picture that cannot load looks.
+  final fixtures = Directory('test/fixtures').listSync().whereType<File>().toList()
+    ..sort((a, b) => a.path.compareTo(b.path));
+  store.addBlog(
+    Uri.parse('https://fixtures.example/feed'),
+    ParsedFeed(
+      title: 'Reader fixtures',
+      siteUrl: Uri.parse('https://fixtures.example/'),
+      posts: [
+        for (final (i, file) in fixtures.indexed)
+          _fixturePost(file, now.subtract(Duration(minutes: 10 + i))),
+      ],
+    ),
+  );
   store.close();
+}
+
+ParsedPost _fixturePost(File file, DateTime published) {
+  final html = file.readAsStringSync();
+  final url = RegExp(r'<!-- url: (\S+) -->').firstMatch(html)![1]!;
+  final name = file.uri.pathSegments.last.replaceFirst('.html', '');
+  return ParsedPost(
+    guid: name,
+    title: 'Fixture: $name',
+    url: Uri.parse(url),
+    published: published,
+    html: html,
+  );
 }

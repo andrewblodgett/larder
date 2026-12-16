@@ -4,7 +4,7 @@ Larder is a personal feed reader for Linux (Pop!_OS, COSMIC), written in Dart/Fl
 same shape as `minimalist_journal`. Design goals come from Dynomight's "Feed readers
 have colossal screaming design issues" (Dec 2026).
 
-Status: milestone 1 done (see §9). Leave comments inline (e.g. `> FEEDBACK: ...`) anywhere.
+Status: milestones 1 and 2 done (see §9). Leave comments inline (e.g. `> FEEDBACK: ...`) anywhere.
 
 ---
 
@@ -288,10 +288,11 @@ subset. More work up front, but every edge case becomes ours to fix.
 Pictures, links and footnotes are part of the first working reader (milestone 2),
 not polish. A post where any of the three is broken counts as a failing test.
 
-- **Pictures:** JPEG, PNG, GIF (animated), WebP and SVG. Lazy loaded, cached on
-  disk, scaled to the column width and never wider. Relative `src` paths resolved
-  against the post's URL; `srcset` picks a size that suits the column; `<figure>` and
-  `<figcaption>` rendered as an image with a caption. A picture that fails to load
+- **Pictures:** JPEG, PNG, GIF (animated), WebP and SVG. Fetched in reading order,
+  four at a time, as soon as a post opens, and cached on disk (the cache has no size
+  limit yet; pruning old pictures is a polish item), scaled to the column width and
+  never wider. Relative `src` paths resolved against the post's URL; `srcset` picks
+  a size that suits the column; `<figure>` and `<figcaption>` rendered as an image with a caption. A picture that fails to load
   leaves its alt text in a thin outline instead of a broken-image icon. Clicking a
   picture opens it full-window over the frosted background; Esc closes it.
 - **Links:** relative URLs resolved against the post. Links to `#anchors` inside the
@@ -347,7 +348,7 @@ link resolves, and every footnote reference finds its footnote.
    by URL with feed discovery, fetch + parse. *Done when:* you can paste in a few
    blogs and see their posts in a plain list, and the encoder's speed on real posts
    is measured.
-2. **Reader.** HTML renderer with pictures, links and footnotes first, then tables,
+2. ✅ **Reader.** HTML renderer with pictures, links and footnotes first, then tables,
    math and resume position, plus the fading chrome. *Done when:* the fixture posts
    all pass.
 3. **Home + Blogs + blog page.** Ordered by recency, read posts dimmed, last-posted

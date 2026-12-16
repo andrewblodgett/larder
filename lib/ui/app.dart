@@ -4,10 +4,12 @@ library;
 
 import 'package:flutter/widgets.dart';
 
+import '../core/store.dart';
 import 'app_state.dart';
 import 'blogs_page.dart';
 import 'look.dart';
 import 'posts_page.dart';
+import 'reader/reader_page.dart';
 import 'subscribe_sheet.dart';
 import 'top_bar.dart';
 import 'widgets.dart';
@@ -55,29 +57,46 @@ class _Content extends StatelessWidget {
     onKeyEvent: (node, event) => app.onKey(event),
     child: WindowFrame(
       window: app.window,
-      child: ListenableBuilder(
-        listenable: app,
-        builder: (context, _) => Stack(
-          children: [
-            Column(
-              children: [
-                TopBar(app: app),
-                Expanded(
-                  child: switch (app.page) {
-                    LarderPage.posts => PostsPage(app: app),
-                    LarderPage.blogs => BlogsPage(app: app),
-                  },
-                ),
-              ],
-            ),
-            if (app.subscribing)
+      // Moving the mouse brings back the top bar, if reading faded it.
+      child: Listener(
+        behavior: HitTestBehavior.translucent,
+        onPointerHover: (_) => app.showChrome(),
+        child: ListenableBuilder(
+          listenable: app,
+          builder: (context, _) => Stack(
+            children: [
+              // The page runs under the top bar, so that when the bar fades
+              // while reading, the text has the whole window.
+              Positioned.fill(
+                top: app.reading == null ? topBarHeight : 0,
+                child: switch ((app.reading, app.page)) {
+                  (final Post post, _) => ReaderPage(key: ValueKey(post.id), app: app, post: post),
+                  (null, LarderPage.posts) => PostsPage(app: app),
+                  (null, LarderPage.blogs) => BlogsPage(app: app),
+                },
+              ),
               Positioned(
-                top: topBarHeight + 12,
+                top: 0,
                 left: 0,
                 right: 0,
-                child: Center(child: SubscribeSheet(app: app)),
+                child: AnimatedOpacity(
+                  opacity: app.chromeHidden ? 0 : 1,
+                  duration: const Duration(milliseconds: 400),
+                  child: IgnorePointer(
+                    ignoring: app.chromeHidden,
+                    child: TopBar(app: app),
+                  ),
+                ),
               ),
-          ],
+              if (app.subscribing)
+                Positioned(
+                  top: topBarHeight + 12,
+                  left: 0,
+                  right: 0,
+                  child: Center(child: SubscribeSheet(app: app)),
+                ),
+            ],
+          ),
         ),
       ),
     ),

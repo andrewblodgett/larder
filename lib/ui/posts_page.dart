@@ -2,15 +2,13 @@
 ///
 /// This is a stand-in. The 2nd law forbids a flat list of everything as the
 /// home screen, and milestone 3 replaces it with Home (blogs, each with its
-/// last few posts). Until the reader exists (milestone 2), a post opens in
-/// your browser.
+/// last few posts). Clicking a post opens it in the reader.
 library;
 
 import 'package:flutter/widgets.dart';
 
 import '../core/dates.dart';
 import '../core/store.dart';
-import '../platform/places.dart';
 import 'app_state.dart';
 import 'column.dart';
 import 'look.dart';
@@ -30,7 +28,9 @@ class PostsPage extends StatelessWidget {
       return ColumnPage(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [for (final post in posts) PostRow(post: post)],
+          children: [
+            for (final post in posts) PostRow(post: post, onOpen: () => app.openPost(post)),
+          ],
         ),
       );
     },
@@ -38,16 +38,16 @@ class PostsPage extends StatelessWidget {
 }
 
 class PostRow extends StatelessWidget {
-  const PostRow({super.key, required this.post});
+  const PostRow({super.key, required this.post, required this.onOpen});
 
   final Post post;
+  final VoidCallback onOpen;
 
   @override
   Widget build(BuildContext context) {
     final look = Look.of(context);
-    final url = post.url;
     return Clickable(
-      onTap: url == null ? null : () => openInBrowser(url),
+      onTap: onOpen,
       builder: (context, hovered, focused) => Padding(
         padding: const EdgeInsets.symmetric(vertical: 10),
         child: Column(
