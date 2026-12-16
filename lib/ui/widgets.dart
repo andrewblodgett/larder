@@ -1,0 +1,137 @@
+/// Small building blocks every page uses: clickable things, text links,
+/// hairlines and the scrollbar, drawn from Flutter's widgets layer rather
+/// than taken from Material. Taken from the journal.
+library;
+
+import 'package:flutter/gestures.dart';
+import 'package:flutter/widgets.dart';
+
+import 'look.dart';
+
+/// Gives [builder] whether the pointer is over it or it has keyboard focus,
+/// and runs [onTap] on a click, Enter or Space.
+class Clickable extends StatefulWidget {
+  const Clickable({super.key, required this.onTap, required this.builder, this.tooltip});
+
+  final VoidCallback? onTap;
+  final Widget Function(BuildContext context, bool hovered, bool focused) builder;
+  final String? tooltip;
+
+  @override
+  State<Clickable> createState() => _ClickableState();
+}
+
+class _ClickableState extends State<Clickable> {
+  bool _hovered = false;
+  bool _focused = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = widget.onTap != null;
+    Widget result = FocusableActionDetector(
+      enabled: enabled,
+      mouseCursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
+      onShowHoverHighlight: (on) => setState(() => _hovered = on),
+      onShowFocusHighlight: (on) => setState(() => _focused = on),
+      actions: {
+        ActivateIntent: CallbackAction<ActivateIntent>(onInvoke: (_) => widget.onTap?.call()),
+      },
+      child: GestureDetector(
+        onTap: widget.onTap,
+        behavior: HitTestBehavior.opaque,
+        child: widget.builder(context, _hovered && enabled, _focused),
+      ),
+    );
+    final tip = widget.tooltip;
+    if (tip != null) result = Semantics(tooltip: tip, child: result);
+    return result;
+  }
+}
+
+/// Interface text that does something when clicked: detail color, ink on hover.
+class TextLink extends StatelessWidget {
+  const TextLink(this.label, {super.key, required this.onTap, this.style});
+
+  final String label;
+  final VoidCallback? onTap;
+  final TextStyle? style;
+
+  @override
+  Widget build(BuildContext context) {
+    final look = Look.of(context);
+    final base = style ?? look.type.label.copyWith(color: look.colors.detail);
+    return Clickable(
+      onTap: onTap,
+      builder: (context, hovered, focused) => Text(
+        label,
+        style: base.copyWith(
+          color: hovered || focused ? look.colors.ink : base.color,
+          decoration: focused ? TextDecoration.underline : null,
+          decorationColor: look.colors.ink,
+        ),
+      ),
+    );
+  }
+}
+
+class Hairline extends StatelessWidget {
+  const Hairline({super.key, this.vertical = false});
+
+  final bool vertical;
+
+  static const thickness = 1.0;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: vertical ? thickness : double.infinity,
+    height: vertical ? double.infinity : thickness,
+    child: ColoredBox(color: Look.of(context).colors.rule),
+  );
+}
+
+/// Thin scrollbars in the theme's colors, and drag-to-scroll with a mouse off
+/// (a desktop selects text by dragging).
+class QuietScrollBehavior extends ScrollBehavior {
+  const QuietScrollBehavior();
+
+  @override
+  Set<PointerDeviceKind> get dragDevices => {PointerDeviceKind.touch, PointerDeviceKind.trackpad};
+
+  @override
+  Widget buildScrollbar(BuildContext context, Widget child, ScrollableDetails details) {
+    if (details.direction == AxisDirection.left || details.direction == AxisDirection.right) {
+      return child;
+    }
+    return QuietScrollbar(controller: details.controller, child: child);
+  }
+}
+
+/// The scrollbar: a thin thumb that shows while scrolling. [hidden]
+/// keeps it out of sight (the thumb turns clear rather than going away, so the
+/// scroll view under it keeps its place).
+class QuietScrollbar extends StatelessWidget {
+  const QuietScrollbar({
+    super.key,
+    required this.controller,
+    required this.child,
+    this.hidden = false,
+  });
+
+  final ScrollController? controller;
+  final Widget child;
+  final bool hidden;
+
+  @override
+  Widget build(BuildContext context) {
+    final look = Look.of(context);
+    return RawScrollbar(
+      controller: controller,
+      thumbColor: hidden ? const Color(0x00000000) : look.colors.faint.withValues(alpha: 0.5),
+      radius: const Radius.circular(3),
+      thickness: 6,
+      minThumbLength: 36,
+      crossAxisMargin: 2,
+      child: child,
+    );
+  }
+}

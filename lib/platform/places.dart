@@ -1,0 +1,22 @@
+/// Where Larder keeps its files, and opening links in the browser.
+library;
+
+import 'dart:io';
+
+/// ~/.local/share/larder (or under $XDG_DATA_HOME), made if missing.
+String dataFolder() {
+  final env = Platform.environment;
+  final base = env['XDG_DATA_HOME'] ?? '${env['HOME']}/.local/share';
+  final folder = Directory('$base/larder')..createSync(recursive: true);
+  return folder.path;
+}
+
+/// Opens [url] in your default browser.
+Future<void> openInBrowser(Uri url) async {
+  if (url.scheme != 'http' && url.scheme != 'https') return;
+  try {
+    await Process.start('xdg-open', ['$url'], mode: ProcessStartMode.detached);
+  } on ProcessException {
+    // No xdg-open (not a desktop session): nothing sensible to do.
+  }
+}

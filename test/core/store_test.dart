@@ -1,0 +1,88 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:larder/core/feed.dart';
+import 'package:larder/core/refresh.dart';
+import 'package:larder/core/store.dart';
+
+ParsedPost post(String guid, {String title = 'A post', DateTime? published, String html = ''}) =>
+    ParsedPost(
+      guid: guid,
+      title: title,
+      url: Uri.parse('https://example.com/$guid'),
+      published: published,
+      html: html,
+    );
+
+ParsedFeed feed(List<ParsedPost> posts) =>
+    ParsedFeed(title: 'Alice', siteUrl: Uri.parse('https://example.com/'), posts: posts);
+
+void main() {
+  late Store store;
+  final feedUrl = Uri.parse('https://example.com/feed');
+  final now = DateTime.utc(2026, 12, 16, 12);
+
+  setUp(() => store = Store.inMemory());
+  tearDown(() => store.close());
+
+  test('adding a blog saves its posts, once', () {
+    final id = store.addBlog(
+      feedUrl,
+      feed([post('a', published: now.subtract(const Duration(days: 1)))]),
+      now: now,
+    );
+    expect(store.addBlog(feedUrl, feed([]), now: now), id);
+    expect(store.blogs().single.title, 'Alice');
+    expect(store.recentPosts().single.blogTitle, 'Alice');
+  });
+
+  test('saving again updates a post in place and counts only new ones', () {
+    final id = store.addBlog(feedUrl, feed([post('a', title: 'Teh post')]), now: now);
+    final firstId = store.recentPosts().single.id;
+    final added = store.savePosts(id, [post('a', title: 'The post'), post('b')], now: now);
+    expect(added, 1);
+    final a = store.recentPosts().firstWhere((p) => p.id == firstId);
+    expect(a.title, 'The post');
+  });
+
+  test('a post without a date is dated when first seen, and stays there', () {
+    final id = store.addBlog(feedUrl, feed([post('a')]), now: now);
+    store.savePosts(id, [post('a')], now: now.add(const Duration(days: 3)));
+    expect(store.recentPosts().single.published, now);
+  });
+
+  test('posts are newest first, with words counted', () {
+    store.addBlog(
+      feedUrl,
+      feed([
+        post('old', published: DateTime.utc(2026, 1, 1), html: '<p>one two three</p>'),
+        post('new', published: DateTime.utc(2026, 12, 1)),
+      ]),
+      now: now,
+    );
+    final posts = store.recentPosts();
+    expect(posts.map((p) => p.title), ['A post', 'A post']);
+    expect(posts.first.published, DateTime.utc(2026, 12, 1));
+    expect(posts.last.wordCount, 3);
+  });
+
+  test('the last post date stands in for an unread count', () {
+    store.addBlog(feedUrl, feed([post('a', published: DateTime.utc(2026, 12, 10))]), now: now);
+    expect(store.blogs().single.lastPost, DateTime.utc(2026, 12, 10));
+  });
+
+  test('a failure is remembered until the next success', () {
+    final id = store.addBlog(feedUrl, feed([]), now: now);
+    store.failed(id, error: 'timed out', retryAfter: now.add(backoff(1)));
+    expect(store.blogs().single.error, 'timed out');
+    expect(store.feedStates().single.failures, 1);
+    store.refreshed(id, at: now, etag: '"v2"');
+    expect(store.blogs().single.error, isNull);
+    expect(store.feedStates().single.etag, '"v2"');
+  });
+
+  test('backoff doubles from half an hour, up to a day', () {
+    expect(backoff(1), const Duration(minutes: 30));
+    expect(backoff(2), const Duration(hours: 1));
+    expect(backoff(4), const Duration(hours: 4));
+    expect(backoff(20), const Duration(hours: 24));
+  });
+}

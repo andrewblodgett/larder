@@ -1,0 +1,46 @@
+name: larder
+description: A calm feed reader for the blogs you follow.
+publish_to: 'none'
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.14.2
+
+dependencies:
+  flutter:
+    sdk: flutter
+  html: ^0.15.8
+  sqlite3: ^3.9.3
+  xml: ^7.2.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: false
+  fonts:
+    - family: Literata
+      fonts:
+        - asset: assets/fonts/literata-latin-normal.ttf
+        - asset: assets/fonts/literata-latin-italic.ttf
+          style: italic
+    - family: Literata Ext
+      fonts:
+        - asset: assets/fonts/literata-latin-ext-normal.ttf
+        - asset: assets/fonts/literata-latin-ext-italic.ttf
+          style: italic
+    - family: Newsreader
+      fonts:
+        - asset: assets/fonts/newsreader-latin-normal.ttf
+        - asset: assets/fonts/newsreader-latin-italic.ttf
+          style: italic
+    - family: Newsreader Ext
+      fonts:
+        - asset: assets/fonts/newsreader-latin-ext-normal.ttf
+        - asset: assets/fonts/newsreader-latin-ext-italic.ttf
+          style: italic
+    - family: Monaspace Xenon
+      fonts:
+        - asset: assets/fonts/monaspace-xenon-latin-normal.ttf

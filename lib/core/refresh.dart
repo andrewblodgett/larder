@@ -1,0 +1,101 @@
+/// Checking every blog for new posts.
+///
+/// At most [maxConcurrent] requests run at once. Each is a conditional GET, so
+/// a blog with nothing new costs one tiny 304 response. A blog whose refresh
+/// fails is left alone for a while, longer after each failure in a row
+/// ([backoff]), so a dead blog is not hammered every half hour; its error is
+/// kept for its own page and shown nowhere else.
+library;
+
+import 'dart:async';
+import 'dart:isolate';
+import 'dart:math' as math;
+
+import 'feed.dart';
+import 'fetch.dart';
+import 'store.dart';
+
+const maxConcurrent = 6;
+
+/// How long to leave a blog alone after [failures] failed refreshes in a row:
+/// 30 minutes, doubling each time, never more than a day.
+Duration backoff(int failures) {
+  final minutes = 30 * math.pow(2, math.max(0, failures - 1));
+  return Duration(minutes: math.min(minutes, 24 * 60).round());
+}
+
+class RefreshSummary {
+  const RefreshSummary({required this.checked, required this.newPosts, required this.failed});
+
+  final int checked;
+  final int newPosts;
+  final int failed;
+}
+
+class Refresher {
+  Refresher(this.store, this.fetcher);
+
+  final Store store;
+  final Fetcher fetcher;
+
+  /// Refreshes every blog that is not backing off. [onProgress] is called
+  /// after each blog, so the interface can update as posts arrive.
+  Future<RefreshSummary> refreshAll({DateTime? now, void Function()? onProgress}) async {
+    final start = now ?? DateTime.now();
+    final due = [
+      for (final state in store.feedStates())
+        if (state.retryAfter == null || !state.retryAfter!.isAfter(start)) state,
+    ];
+    var newPosts = 0, failed = 0, next = 0;
+
+    Future<void> worker() async {
+      while (next < due.length) {
+        final state = due[next++];
+        final outcome = await refreshOne(state, now: start);
+        if (outcome == null) {
+          failed++;
+        } else {
+          newPosts += outcome;
+        }
+        onProgress?.call();
+      }
+    }
+
+    await Future.wait([for (var i = 0; i < math.min(maxConcurrent, due.length); i++) worker()]);
+    return RefreshSummary(checked: due.length, newPosts: newPosts, failed: failed);
+  }
+
+  /// Refreshes one blog. Returns how many posts were new, or null if it failed.
+  Future<int?> refreshOne(FeedState state, {DateTime? now}) async {
+    final at = now ?? DateTime.now();
+    try {
+      final result = await fetcher.get(
+        state.feedUrl,
+        etag: state.etag,
+        lastModified: state.lastModified,
+      );
+      if (result.notModified) {
+        store.refreshed(state.blogId, at: at);
+        return 0;
+      }
+      if (!result.ok) throw FetchError('the server answered ${result.status}');
+      final body = result.body, url = result.url;
+      // Parsing a big feed takes long enough to stutter the interface, so it
+      // happens on another isolate.
+      final feed = await Isolate.run(() => parseFeed(body, url));
+      final added = store.savePosts(state.blogId, feed.posts, now: at);
+      store.refreshed(
+        state.blogId,
+        at: at,
+        movedTo: result.movedPermanently ? url : null,
+        title: feed.title,
+        etag: result.etag,
+        lastModified: result.lastModified,
+      );
+      return added;
+    } on Exception catch (error) {
+      store.failed(state.blogId, error: '$error', retryAfter: at.add(backoff(state.failures + 1)));
+      return null;
+    }
+  }
+}

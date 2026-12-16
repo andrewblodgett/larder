@@ -4,7 +4,7 @@ Larder is a personal feed reader for Linux (Pop!_OS, COSMIC), written in Dart/Fl
 same shape as `minimalist_journal`. Design goals come from Dynomight's "Feed readers
 have colossal screaming design issues" (Dec 2026).
 
-Status: draft for feedback. Leave comments inline (e.g. `> FEEDBACK: ...`) anywhere.
+Status: milestone 1 done (see §9). Leave comments inline (e.g. `> FEEDBACK: ...`) anywhere.
 
 ---
 
@@ -184,8 +184,19 @@ Rankings depend on what a post is about, not just who wrote it.
 - **Body embedding.** The post's text is split into ~256-token passages, each
   embedded with the journal's `bert.dart` encoder (384 dims), and averaged into one
   unit vector. Computed when a post is fetched, in a background isolate, and stored.
-  Milestone 1 measures the encoder's speed on real posts; if long posts are too
-  slow, embed only the first N passages.
+  **Measured in milestone 1** (`tool/benchmark_encoder.dart`, gte-small's shape,
+  compiled, one core): **1.3 s per 256-token passage**, 70 ms per title. A
+  3,000-word post is 16 passages, about 20 s. Ongoing that is fine (a few minutes
+  of background work a day), but subscribing to a blog brings its whole feed at
+  once, and 100 blogs × 15 posts embedded in full would take hours. So:
+  - embed the title plus the **first 4 passages** (~800 words, ~5 s), which carry
+    most of what a post is about;
+  - newest posts first, in 2 background isolates, leaving cores for the interface;
+  - the remaining passages later, only if the ranker turns out to need them.
+
+  > OPEN: a 6-layer model (all-MiniLM-L6-v2) would be about twice as fast, but the
+  > journal found it ranked noticeably worse than gte-small. Worth testing on
+  > posts in milestone 5 before deciding.
 - **Title embedding**, separately. Titles carry their own signal ("Open Thread",
   "Links for November").
 - **Dimension reduction.** 384 dims is a lot for a few hundred labeled posts. Fit
@@ -332,7 +343,7 @@ link resolves, and every footnote reference finds its footnote.
 
 ## 9. Milestones
 
-1. **Skeleton.** New repo, journal chrome + frost copied, SQLite schema, subscribe
+1. ✅ **Skeleton.** New repo, journal chrome + frost copied, SQLite schema, subscribe
    by URL with feed discovery, fetch + parse. *Done when:* you can paste in a few
    blogs and see their posts in a plain list, and the encoder's speed on real posts
    is measured.
