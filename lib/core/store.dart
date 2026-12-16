@@ -19,7 +19,7 @@ import 'search.dart';
 import 'text.dart';
 
 /// Bumped whenever the schema changes; [Store] upgrades older files step by step.
-const schemaVersion = 6;
+const schemaVersion = 7;
 
 /// What came of looking at a post's page for the rest of its text.
 enum ArticleState {
@@ -91,11 +91,17 @@ class Blog {
     required this.lastPost,
     required this.error,
     required this.followed,
+    this.feedTitle,
   });
 
   final int id;
   final Uri feedUrl;
+
+  /// What Larder calls it: your name for it if you gave one, else the feed's.
   final String title;
+
+  /// The feed's own title, when you renamed the blog; null otherwise.
+  final String? feedTitle;
   final Uri? siteUrl;
   final Level level;
   final DateTime? lastFetch;
@@ -318,6 +324,12 @@ class Store {
       ''');
       _db.userVersion = 6;
     }
+    if (_db.userVersion < 7) {
+      // Your own name for a blog (null: the feed's), kept when the feed
+      // renames itself.
+      _db.execute('ALTER TABLE feeds ADD COLUMN name TEXT');
+      _db.userVersion = 7;
+    }
   }
 
   // --- blogs ---
@@ -344,19 +356,21 @@ class Store {
       _db.execute('UPDATE feeds SET level = ? WHERE id = ?', [level.name, blogId]);
 
   /// Every blog, alphabetical.
-  List<Blog> blogs() => _blogs('ORDER BY title COLLATE NOCASE', const []);
+  List<Blog> blogs() => _blogs('ORDER BY shown COLLATE NOCASE', const []);
 
   Blog? blog(int blogId) => _blogs('WHERE id = ?', [blogId]).firstOrNull;
 
   List<Blog> _blogs(String where, List<Object?> parameters) => [
     for (final row in _db.select('''
-      SELECT feeds.*, (SELECT MAX(published) FROM posts WHERE feed_id = feeds.id) AS last_post
+      SELECT feeds.*, COALESCE(feeds.name, feeds.title) AS shown,
+             (SELECT MAX(published) FROM posts WHERE feed_id = feeds.id) AS last_post
       FROM feeds $where
     ''', parameters))
       Blog(
         id: row['id'] as int,
         feedUrl: Uri.parse(row['url'] as String),
-        title: row['title'] as String,
+        title: row['shown'] as String,
+        feedTitle: row['name'] == null ? null : row['title'] as String,
         siteUrl: _uri(row['site_url']),
         level: Level.values.byName(row['level'] as String),
         lastFetch: _time(row['last_fetch']),
@@ -365,6 +379,16 @@ class Store {
         followed: _time(row['added'])!,
       ),
   ];
+
+  /// Gives [blogId] your own [name], or with null or blank, its feed's title
+  /// back.
+  void rename(int blogId, String? name) {
+    final trimmed = name?.trim();
+    _db.execute('UPDATE feeds SET name = ? WHERE id = ?', [
+      trimmed == null || trimmed.isEmpty ? null : trimmed,
+      blogId,
+    ]);
+  }
 
   List<FeedState> feedStates() => [
     for (final row in _db.select('SELECT * FROM feeds'))
@@ -543,7 +567,8 @@ class Store {
 
   List<Post> _posts(String where, List<Object?> parameters) => [
     for (final row in _db.select('''
-      SELECT posts.id, posts.feed_id, feeds.title AS blog, posts.title, posts.url,
+      SELECT posts.id, posts.feed_id, COALESCE(feeds.name, feeds.title) AS blog, posts.title,
+             posts.url,
              posts.published, posts.word_count, posts.picture_count, posts.table_count,
              posts.equation_count, posts.code_count, posts.article,
              EXISTS (

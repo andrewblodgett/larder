@@ -1,6 +1,7 @@
 /// Settings (Ctrl+,): how Larder looks, how posts are set, what lists show,
-/// how it behaves, how often it checks blogs, and where your library is. Every change applies at once and is saved as you make it;
-/// there is no Save button to forget.
+/// how it behaves, how often it checks blogs, which blogs you follow, and
+/// where your library is. Every change applies at once and is saved as you
+/// make it; there is no Save button to forget.
 library;
 
 import 'dart:io';
@@ -17,6 +18,7 @@ import '../platform/places.dart';
 import 'app_state.dart';
 import 'column.dart';
 import 'look.dart';
+import 'subscriptions.dart';
 import 'typography.dart';
 import 'widgets.dart';
 
@@ -348,6 +350,9 @@ class _SettingsPageState extends State<SettingsPage> {
             label: '',
             child: TextLink('Check every blog now   Ctrl+R', onTap: _app.library.refresh),
           ),
+
+          const _Heading('Subscriptions'),
+          Subscriptions(app: _app),
 
           const _Heading('Your data'),
           if (folder != null) ...[

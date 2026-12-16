@@ -93,6 +93,11 @@ The defaults are meant to be good as they are.
   paragraphs and letters, heading size, justified text, pictures wider than
   the text, dimmed pictures on dark themes, footnotes beside the text or at
   the end.
+- **Subscriptions:** every blog you follow. Click a name to rename it (empty
+  it to get the feed's own name back), set its level, unsubscribe, or tick
+  several and unsubscribe from them together. Import OPML… follows every feed
+  in a file from another reader, keeping the names you gave them there;
+  Export OPML… saves yours for one.
 - **Lists:** how close rows are, how far back Home looks, how many posts
   each blog shows on Blogs, whether read or paywalled posts show.
 - **Behaviour:** whether the top bar fades while you read, whether opening a
@@ -190,7 +195,8 @@ and a ranker fit (see PLAN.md, §5).
 
 Dependencies are kept few: `sqlite3` (storage), `xml` (feeds), `html` (pages and
 post bodies), `flutter_svg` and `flutter_math_fork` (SVG pictures and math in
-posts), `crypto` (checking the model download).
+posts), `crypto` (checking the model download), `file_selector` (choosing an
+OPML file to import or where to export one).
 
 ## Fonts
 

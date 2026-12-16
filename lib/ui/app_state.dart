@@ -251,12 +251,15 @@ class AppState extends ChangeNotifier {
 
   /// Stops following [blogId], leaving its page and closing its posts' tabs
   /// first, as the posts go with it.
-  void unsubscribe(int blogId) {
+  void unsubscribe(int blogId) => unsubscribeAll({blogId});
+
+  /// Stops following each of [blogIds], as [unsubscribe] does.
+  void unsubscribeAll(Set<int> blogIds) {
     for (final post in [..._tabs]) {
-      if (post.blogId == blogId) closeTab(post);
+      if (blogIds.contains(post.blogId)) closeTab(post);
     }
-    closeBlog();
-    library.unsubscribe(blogId);
+    if (blogIds.contains(_blogPage)) closeBlog();
+    library.unsubscribeAll(blogIds);
   }
 
   /// Opens the tabs saved when Larder last closed, and shows the one that

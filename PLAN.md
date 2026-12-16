@@ -487,6 +487,16 @@ link resolves, and every footnote reference finds its footnote.
      theme (tested). Theme text is held to 10:1, 7.5:1 and 6:1 for ink,
      detail and faint (tested). Hyphenation is left out: Flutter breaks lines
      at soft hyphens but draws no hyphen.
+   - Then, from use: the interface uses one font at four sizes (page title,
+     item title, text, small) and three colors (ink for what you read or
+     act on, detail for what is about something else, faint for hints);
+     posts keep their own font. A picture alone on a line shows full size
+     as a figure, and its title (xkcd's hovertext) becomes its caption.
+     The top bar is frosted over the reader. Settings gained Subscriptions:
+     rename (schema 7 keeps your name apart from the feed's, so a feed
+     renaming itself doesn't undo yours), levels, unsubscribing from several,
+     and OPML import (four at a time; a feed that redirects to one you follow
+     counts as followed) and export.
 
 The ranker is fifth on purpose. It needs real reading data, and steps 1 to 4 give
 you a reader worth using while that data accumulates.

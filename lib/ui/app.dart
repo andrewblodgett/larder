@@ -3,6 +3,8 @@
 /// palette, the subscribe field's note) over all of them.
 library;
 
+import 'dart:ui' show ImageFilter;
+
 import 'package:flutter/widgets.dart';
 
 import 'app_state.dart';
@@ -113,7 +115,7 @@ class _Content extends StatelessWidget {
                   duration: const Duration(milliseconds: 400),
                   child: IgnorePointer(
                     ignoring: app.chromeHidden,
-                    child: TopBar(app: app),
+                    child: app.reading == null ? TopBar(app: app) : _OverText(TopBar(app: app)),
                   ),
                 ),
               ),
@@ -167,4 +169,29 @@ class _Layer extends StatelessWidget {
       ),
     ),
   );
+}
+
+/// Frosted glass behind the top bar while the reader runs under it, so the
+/// text scrolling beneath blurs away instead of overlapping the tabs.
+class _OverText extends StatelessWidget {
+  const _OverText(this.bar);
+
+  final Widget bar;
+
+  @override
+  Widget build(BuildContext context) {
+    final look = Look.of(context);
+    return ClipRect(
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: look.colors.ground.withValues(alpha: 0.8),
+            border: Border(bottom: BorderSide(color: look.colors.rule)),
+          ),
+          child: bar,
+        ),
+      ),
+    );
+  }
 }

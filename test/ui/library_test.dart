@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:larder/core/feed.dart';
+import 'package:larder/core/opml.dart';
 import 'package:larder/core/store.dart';
 import 'package:larder/ui/library.dart';
 
@@ -193,5 +194,79 @@ void main() {
     expect(state('elsewhere'), ArticleState.nothingMore, reason: 'a link to another site');
     expect(state('full'), ArticleState.feed);
     expect(web.requests, isNot(contains('/full')));
+  });
+
+  group('subscriptions', () {
+    String rss(String title) =>
+        '<?xml version="1.0"?><rss version="2.0"><channel><title>$title</title>'
+        '<link>https://example.org/</link><item><title>One</title><guid>1</guid>'
+        '<description>Hello.</description></item></channel></rss>';
+
+    test(
+      'import follows new feeds, keeps your names, skips known ones (even moved), reports failures',
+      () async {
+        final web = await FakeWeb.start();
+        addTearDown(web.close);
+        web.pages['/bob'] = ('application/rss+xml', rss('Bob'));
+        web.pages['/carol'] = ('application/rss+xml', rss('Carol Writes'));
+        web.redirects['/old-bob'] = (301, '/bob');
+        final store = storeWithPosts(1);
+        final library = Library(store);
+        addTearDown(library.dispose);
+
+        final outcome = await library.importFeeds([
+          OpmlFeed(feedUrl: Uri.parse('https://alice.example/feed'), title: 'Alice'),
+          OpmlFeed(feedUrl: web.url('/bob'), title: 'Bob'),
+          OpmlFeed(feedUrl: web.url('/carol'), title: 'Carol'),
+          OpmlFeed(feedUrl: web.url('/gone'), title: 'Gone'),
+          OpmlFeed(feedUrl: web.url('/old-bob'), title: 'Bob'),
+        ]);
+
+        expect(outcome.added, 2);
+        expect(outcome.already, 2, reason: 'Alice, and Bob at his old address');
+        expect(outcome.failed.map((failure) => failure.$1.title), ['Gone']);
+        final byTitle = {for (final blog in library.blogs) blog.title: blog};
+        expect(byTitle.keys, unorderedEquals(['Alice', 'Bob', 'Carol']));
+        expect(byTitle['Bob']!.feedTitle, isNull, reason: 'the same name as its feed');
+        expect(byTitle['Carol']!.feedTitle, 'Carol Writes', reason: 'your old reader\'s name');
+        expect(library.importing.value, isNull);
+      },
+    );
+
+    test('export lists every blog under the name Larder shows', () {
+      final store = storeWithPosts(1);
+      final library = Library(store);
+      addTearDown(library.dispose);
+      library.rename(store.blogs().single.id, 'A');
+      final feeds = library.feedsToExport();
+      expect(feeds.single.title, 'A');
+      expect(feeds.single.feedUrl, Uri.parse('https://alice.example/feed'));
+    });
+
+    test('rename shows at once, and a blank name gives the feed its own back', () {
+      final store = storeWithPosts(1);
+      final library = Library(store);
+      addTearDown(library.dispose);
+      final id = store.blogs().single.id;
+      library.rename(id, '  Al  ');
+      expect(library.blogs.single.title, 'Al');
+      library.rename(id, ' ');
+      expect(library.blogs.single.title, 'Alice');
+      expect(library.blogs.single.feedTitle, isNull);
+    });
+
+    test('unsubscribing from several drops them all', () {
+      final store = storeWithPosts(1);
+      final library = Library(store);
+      addTearDown(library.dispose);
+      for (final name in ['b', 'c']) {
+        store.addBlog(
+          Uri.parse('https://$name.example/feed'),
+          const ParsedFeed(title: 'x', siteUrl: null, posts: []),
+        );
+      }
+      library.unsubscribeAll([for (final blog in store.blogs().skip(1)) blog.id]);
+      expect(library.blogs, hasLength(1));
+    });
   });
 }

@@ -18,6 +18,7 @@ import '../core/features.dart';
 import '../core/fetch.dart';
 import '../core/home.dart';
 import '../core/meaning.dart';
+import '../core/opml.dart';
 import '../core/ranker.dart';
 import '../core/ranking.dart';
 import '../core/read_time.dart';
@@ -657,6 +658,84 @@ class Library extends ChangeNotifier {
     return found.feed.title;
   }
 
+  /// How far an OPML import has got, while one runs.
+  final importing = ValueNotifier<({int done, int total})?>(null);
+
+  /// Follows every feed in [feeds] not already followed, a few at a time,
+  /// keeping the file's name for a blog where it differs from the feed's
+  /// (your name for it in the reader you came from).
+  Future<ImportOutcome> importFeeds(List<OpmlFeed> feeds) async {
+    // Feed addresses followed so far, including the ones this import adds,
+    // since a feed's address in the file may redirect to one already here.
+    final followed = {for (final blog in store.blogs()) blog.feedUrl};
+    final waiting = [
+      for (final feed in feeds)
+        if (!followed.contains(feed.feedUrl)) feed,
+    ];
+    final total = waiting.length;
+    var already = feeds.length - total;
+    var added = 0;
+    final failed = <(OpmlFeed, String)>[];
+    importing.value = (done: 0, total: total);
+
+    Future<void> follow(OpmlFeed feed) async {
+      final found = await discoverFeed(fetcher, '${feed.feedUrl}');
+      if (_disposed) return;
+      if (!followed.add(found.feedUrl)) {
+        already++;
+        return;
+      }
+      final id = store.addBlog(
+        found.feedUrl,
+        found.feed,
+        etag: found.etag,
+        lastModified: found.lastModified,
+      );
+      if (feed.title.isNotEmpty && feed.title != found.feed.title) store.rename(id, feed.title);
+      added++;
+    }
+
+    Future<void> worker() async {
+      while (waiting.isNotEmpty && !_disposed) {
+        final feed = waiting.removeAt(0);
+        try {
+          await follow(feed);
+        } on DiscoveryError catch (error) {
+          failed.add((feed, error.message));
+        } on Object catch (error) {
+          // One bad feed must not stop the rest, or leave the import showing
+          // as running forever.
+          failed.add((feed, '$error'));
+        }
+        if (_disposed) return;
+        final done = total - waiting.length;
+        importing.value = (done: done, total: total);
+      }
+    }
+
+    await Future.wait([for (var i = 0; i < 4; i++) worker()]);
+    final outcome = ImportOutcome(added: added, already: already, failed: failed);
+    if (_disposed) return outcome;
+    importing.value = null;
+    _takeHomeOrder(newVisit: false);
+    _reload();
+    unawaited(countUncounted());
+    unawaited(embedUnembedded());
+    return outcome;
+  }
+
+  /// Every blog followed, for an OPML file.
+  List<OpmlFeed> feedsToExport() => [
+    for (final blog in store.blogs())
+      OpmlFeed(feedUrl: blog.feedUrl, title: blog.title, siteUrl: blog.siteUrl),
+  ];
+
+  /// Gives [blogId] your own name, or with null or blank, its feed's back.
+  void rename(int blogId, String? name) {
+    store.rename(blogId, name);
+    _reload();
+  }
+
   /// Backs the library up to [folder]/larder-YYYY-MM-DD.db (today's copy
   /// replacing any earlier one from today), returning the copy's path.
   String backUp(String folder) {
@@ -712,8 +791,12 @@ class Library extends ChangeNotifier {
   /// posts are embedded.
   MeaningIndex? _meaningIndex;
 
-  void unsubscribe(int blogId) {
-    store.removeBlog(blogId);
+  void unsubscribe(int blogId) => unsubscribeAll([blogId]);
+
+  void unsubscribeAll(Iterable<int> blogIds) {
+    for (final id in blogIds) {
+      store.removeBlog(id);
+    }
     _reload();
   }
 
@@ -735,9 +818,23 @@ class Library extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _timer?.cancel();
+    importing.dispose();
     unawaited(_workers?.then((workers) => workers?.close()));
     fetcher.close();
     store.close();
     super.dispose();
   }
+}
+
+/// What an OPML import did.
+class ImportOutcome {
+  const ImportOutcome({required this.added, required this.already, required this.failed});
+
+  final int added;
+
+  /// Feeds in the file you already followed.
+  final int already;
+
+  /// Feeds that could not be followed, with why.
+  final List<(OpmlFeed, String)> failed;
 }

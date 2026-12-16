@@ -145,6 +145,17 @@ void main() {
       expect(store.latestPosts()[alice]!.any((p) => p.read), isFalse); // it is not in the 3
     });
 
+    test('your name for a blog is kept when its feed renames itself, until you clear it', () {
+      store.rename(bob, '  Bob, on gardens ');
+      store.refreshed(bob, at: now, title: 'Bob’s New Title');
+      expect(store.blog(bob)!.title, 'Bob, on gardens');
+      expect(store.blog(bob)!.feedTitle, 'Bob’s New Title');
+      expect(store.postsOf(bob).first.blogTitle, 'Bob, on gardens');
+      store.rename(bob, ' ');
+      expect(store.blog(bob)!.title, 'Bob’s New Title');
+      expect(store.blog(bob)!.feedTitle, isNull);
+    });
+
     test('levels are kept', () {
       expect(store.blog(bob)!.level, Level.normal);
       store.setLevel(bob, Level.quiet);
@@ -438,6 +449,7 @@ void main() {
       ..execute('ALTER TABLE posts DROP COLUMN counted')
       ..execute('ALTER TABLE posts DROP COLUMN embedded_with')
       ..execute('ALTER TABLE posts DROP COLUMN article')
+      ..execute('ALTER TABLE feeds DROP COLUMN name')
       ..execute("DELETE FROM events WHERE kind = 'read'")
       ..userVersion = 1;
     raw.close();
