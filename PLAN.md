@@ -4,7 +4,7 @@ Larder is a personal feed reader for Linux (Pop!_OS, COSMIC), written in Dart/Fl
 same shape as `minimalist_journal`. Design goals come from Dynomight's "Feed readers
 have colossal screaming design issues" (Dec 2026).
 
-Status: milestones 1 to 3 done (see §9). Leave comments inline (e.g. `> FEEDBACK: ...`) anywhere.
+Status: milestones 1 to 4 done (see §9). Leave comments inline (e.g. `> FEEDBACK: ...`) anywhere.
 
 ---
 
@@ -359,9 +359,26 @@ link resolves, and every footnote reference finds its footnote.
    after an hour; a level change applies at once. The Blogs page's buckets by how
    much you read wait for milestone 4's signals. A failing blog shows one faint
    line on Blogs and the whole reason on its page.
-4. **Signals and read time.** Event logging (scroll depth, active dwell,
+4. ✅ **Signals and read time.** Event logging (scroll depth, active dwell,
    impressions), the star rating control, and the read time model (it's small and
-   starts helping within days). Then use it for a couple of weeks.
+   starts helping within days). Then use it for a couple of weeks. As built:
+   - Events: `depth` (the farthest point, saved when it grows), `dwell` (pieces of
+     active time, which add up), `impression` (a Home row at least half on screen
+     while the window has focus, once per post per visit, valued by its place) and
+     `rate`. Saved every 15 s and on leaving a post; quitting leaves the post first.
+   - Depth counts only your own scrolling (and the 15 s check), because a fresh
+     post's first layout, before its pictures load, is shorter than the real one.
+   - Stars at the end of the article, drawn rather than typed; clicking the
+     current rating clears it.
+   - The read time model's hyperparameters come from a grid over the exact
+     evidence; outliers are judged against the newest fit, refitting until the set
+     of readings stops changing. ψ holds the four content counts only: the
+     embedding components wait for milestone 5's encoder. No held-out check yet;
+     the ranker's (§5) will cover both.
+   - Blogs are grouped as New (followed under 30 days), Read most, Read
+     sometimes, Rarely read, and Not posting lately, by the share of the last 90
+     days' posts you opened, smoothed with a Beta(1, 3) prior: (opened + 1) /
+     (published + 4), cut at 0.5 and 0.15.
 5. **Ranker.** Embeddings and PCA, the latent-value combination, Bayesian regression
    with evidence tuning, held-out evaluation, blog scores, reasons, Picks with
    Thompson sampling.
@@ -377,8 +394,7 @@ you a reader worth using while that data accumulates.
 
 1. **Scale.** About how many blogs do you expect to follow? Tens versus hundreds
    changes fetch scheduling and how fast the ranker gets enough data.
-2. **Rating UI.** Where should the star control live: end of the article, a
-   keyboard shortcut (e.g. 1 to 5, Shift for half), on the post row, or all three?
-3. **Read styling.** How subtle should "read" be: slight dim, a small mark, or
-   nothing at all?
+2. ~~**Rating UI.**~~ Answered: at the end of the article only.
+3. ~~**Read styling.**~~ Settled in milestone 3: a slight dim (the title in the
+   secondary text color).
 4. **Picks size and cap.** Is 10 to 15 posts with at most 2 per blog right?

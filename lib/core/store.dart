@@ -9,11 +9,12 @@ library;
 
 import 'package:sqlite3/sqlite3.dart';
 
+import 'counts.dart';
 import 'feed.dart';
 import 'text.dart';
 
 /// Bumped whenever the schema changes; [Store] upgrades older files step by step.
-const schemaVersion = 1;
+const schemaVersion = 2;
 
 /// How a blog is treated on Home, on top of the order (PLAN.md §4).
 enum Level {
@@ -38,6 +39,7 @@ class Blog {
     required this.lastFetch,
     required this.lastPost,
     required this.error,
+    required this.followed,
   });
 
   final int id;
@@ -53,6 +55,9 @@ class Blog {
 
   /// Why the last refresh failed, or null if it worked.
   final String? error;
+
+  /// When you subscribed.
+  final DateTime followed;
 }
 
 class Post {
@@ -64,6 +69,7 @@ class Post {
     required this.url,
     required this.published,
     required this.wordCount,
+    this.counts = ContentCounts.none,
     this.read = false,
   });
 
@@ -74,6 +80,7 @@ class Post {
   final Uri? url;
   final DateTime published;
   final int wordCount;
+  final ContentCounts counts;
 
   /// Whether you have opened it. Read posts are dimmed and stay where they are.
   final bool read;
@@ -183,6 +190,15 @@ class Store {
       ''');
       _db.userVersion = 1;
     }
+    if (_db.userVersion < 2) {
+      // Whether a post's content counts have been taken: posts saved before
+      // version 2 have zeros that mean "not counted yet", not "none".
+      _db.execute('''
+        ALTER TABLE posts ADD COLUMN counted INTEGER NOT NULL DEFAULT 0;
+        CREATE INDEX events_by_kind ON events (kind, post_id);
+      ''');
+      _db.userVersion = 2;
+    }
   }
 
   // --- blogs ---
@@ -227,6 +243,7 @@ class Store {
         lastFetch: _time(row['last_fetch']),
         lastPost: _time(row['last_post']),
         error: row['error'] as String?,
+        followed: _time(row['added'])!,
       ),
   ];
 
@@ -280,19 +297,33 @@ class Store {
   ///
   /// A post without a date gets the time it was first seen, so it sorts as
   /// new when it appears and stays put after that.
-  int savePosts(int blogId, List<ParsedPost> posts, {DateTime? now}) {
+  ///
+  /// [counts], by guid, are each post's content counts where they were taken
+  /// (on the refresh's background isolate); posts without are counted later.
+  int savePosts(
+    int blogId,
+    List<ParsedPost> posts, {
+    Map<String, ContentCounts> counts = const {},
+    DateTime? now,
+  }) {
     final seen = (now ?? DateTime.now()).millisecondsSinceEpoch;
     final before = _count(blogId);
     final insert = _db.prepare('''
-      INSERT INTO posts (feed_id, guid, title, url, published, html, word_count, first_seen)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO posts (feed_id, guid, title, url, published, html, word_count, first_seen,
+                         picture_count, table_count, equation_count, code_count, counted)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT (feed_id, guid) DO UPDATE SET
         title = excluded.title, url = excluded.url, html = excluded.html,
-        word_count = excluded.word_count
+        word_count = excluded.word_count,
+        picture_count = excluded.picture_count, table_count = excluded.table_count,
+        equation_count = excluded.equation_count, code_count = excluded.code_count,
+        counted = excluded.counted
     ''');
     _db.execute('BEGIN');
     try {
       for (final post in posts) {
+        final counted = counts[post.guid];
+        final c = counted ?? ContentCounts.none;
         insert.execute([
           blogId,
           post.guid,
@@ -302,6 +333,11 @@ class Store {
           post.html,
           wordCount(post.html),
           seen,
+          c.pictures,
+          c.tables,
+          c.equations,
+          c.code,
+          counted == null ? 0 : 1,
         ]);
       }
       _db.execute('COMMIT');
@@ -354,7 +390,8 @@ class Store {
   List<Post> _posts(String where, List<Object?> parameters) => [
     for (final row in _db.select('''
       SELECT posts.id, posts.feed_id, feeds.title AS blog, posts.title, posts.url,
-             posts.published, posts.word_count,
+             posts.published, posts.word_count, posts.picture_count, posts.table_count,
+             posts.equation_count, posts.code_count,
              EXISTS (
                SELECT 1 FROM events WHERE events.post_id = posts.id AND events.kind = 'open'
              ) AS read
@@ -368,17 +405,154 @@ class Store {
         url: _uri(row['url']),
         published: _time(row['published'])!,
         wordCount: row['word_count'] as int,
+        counts: ContentCounts(
+          pictures: row['picture_count'] as int,
+          tables: row['table_count'] as int,
+          equations: row['equation_count'] as int,
+          code: row['code_count'] as int,
+        ),
         read: row['read'] == 1,
       ),
   ];
 
+  /// Posts whose content has not been counted yet (saved before counting
+  /// existed, or by a path that did not count), a batch at a time.
+  List<({int id, String html, Uri? url})> uncountedPosts({int limit = 200}) => [
+    for (final row in _db.select(
+      'SELECT id, html, url FROM posts WHERE counted = 0 ORDER BY published DESC LIMIT ?',
+      [limit],
+    ))
+      (id: row['id'] as int, html: row['html'] as String, url: _uri(row['url'])),
+  ];
+
+  void saveCounts(Map<int, ContentCounts> counts) {
+    _db.execute('BEGIN');
+    try {
+      for (final MapEntry(key: id, value: c) in counts.entries) {
+        _db.execute(
+          'UPDATE posts SET picture_count = ?, table_count = ?, equation_count = ?, '
+          'code_count = ?, counted = 1 WHERE id = ?',
+          [c.pictures, c.tables, c.equations, c.code, id],
+        );
+      }
+      _db.execute('COMMIT');
+    } catch (_) {
+      _db.execute('ROLLBACK');
+      rethrow;
+    }
+  }
+
   // --- what you do ---
+  //
+  // Each signal is a raw event (PLAN.md §3); scores are worked out from them.
+  //
+  //     open        you opened the post in the reader
+  //     depth       how far through the post you got, 0 to 1 (the largest so far)
+  //     dwell       seconds of active reading, in pieces: their sum is the total
+  //     impression  its row was on screen on Home; the value is the row's place
+  //     rate        you rated it (the stars), or took the rating away (0)
+
+  void _record(int postId, String kind, {double? value, DateTime? at}) => _db.execute(
+    'INSERT INTO events (post_id, kind, at, value) VALUES (?, ?, ?, ?)',
+    [postId, kind, (at ?? DateTime.now()).millisecondsSinceEpoch, value],
+  );
 
   /// Records that you opened [postId] in the reader.
-  void recordOpen(int postId, {DateTime? at}) => _db.execute(
-    "INSERT INTO events (post_id, kind, at) VALUES (?, 'open', ?)",
-    [postId, (at ?? DateTime.now()).millisecondsSinceEpoch],
-  );
+  void recordOpen(int postId, {DateTime? at}) => _record(postId, 'open', at: at);
+
+  void recordDepth(int postId, double depth, {DateTime? at}) =>
+      _record(postId, 'depth', value: depth.clamp(0.0, 1.0), at: at);
+
+  void recordDwell(int postId, Duration active, {DateTime? at}) =>
+      _record(postId, 'dwell', value: active.inMilliseconds / 1000, at: at);
+
+  void recordImpression(int postId, int position, {DateTime? at}) =>
+      _record(postId, 'impression', value: position.toDouble(), at: at);
+
+  /// Your rating of [postId], in stars (0.5 to 5), or null.
+  double? rating(int postId) =>
+      (_db.select('SELECT stars FROM ratings WHERE post_id = ?', [postId]).firstOrNull?['stars']
+              as num?)
+          ?.toDouble();
+
+  /// Rates [postId], or with null takes its rating away. The ratings table
+  /// holds the current rating; the events keep every change.
+  void setRating(int postId, double? stars, {DateTime? at}) {
+    final when = at ?? DateTime.now();
+    if (stars == null) {
+      _db.execute('DELETE FROM ratings WHERE post_id = ?', [postId]);
+    } else {
+      _db.execute(
+        'INSERT INTO ratings (post_id, stars, at) VALUES (?, ?, ?) '
+        'ON CONFLICT (post_id) DO UPDATE SET stars = excluded.stars, at = excluded.at',
+        [postId, stars, when.millisecondsSinceEpoch],
+      );
+    }
+    _record(postId, 'rate', value: stars ?? 0, at: when);
+  }
+
+  /// For each post you have spent time reading: how far you got and for how
+  /// long, all sessions together, with what the read time model needs.
+  List<ReadingRecord> readingRecords() => [
+    for (final row in _db.select('''
+      SELECT posts.id, posts.feed_id, posts.word_count, posts.picture_count,
+             posts.table_count, posts.equation_count, posts.code_count,
+             MAX(CASE WHEN events.kind = 'depth' THEN events.value END) AS depth,
+             SUM(CASE WHEN events.kind = 'dwell' THEN events.value END) AS seconds
+      FROM posts JOIN events ON events.post_id = posts.id
+      WHERE events.kind IN ('depth', 'dwell')
+      GROUP BY posts.id
+      HAVING seconds > 0
+    '''))
+      ReadingRecord(
+        postId: row['id'] as int,
+        blogId: row['feed_id'] as int,
+        words: row['word_count'] as int,
+        counts: ContentCounts(
+          pictures: row['picture_count'] as int,
+          tables: row['table_count'] as int,
+          equations: row['equation_count'] as int,
+          code: row['code_count'] as int,
+        ),
+        depth: (row['depth'] as num? ?? 0).toDouble(),
+        activeTime: Duration(milliseconds: ((row['seconds'] as num) * 1000).round()),
+      ),
+  ];
+
+  /// For each blog, how many posts it published since [since] and how many of
+  /// those you opened.
+  Map<int, ({int published, int opened})> readingByBlog(DateTime since) => {
+    for (final row in _db.select(
+      '''
+      SELECT feed_id, COUNT(*) AS published,
+             SUM(EXISTS (
+               SELECT 1 FROM events WHERE events.post_id = posts.id AND events.kind = 'open'
+             )) AS opened
+      FROM posts WHERE published >= ? GROUP BY feed_id
+    ''',
+      [since.millisecondsSinceEpoch],
+    ))
+      row['feed_id'] as int: (published: row['published'] as int, opened: row['opened'] as int),
+  };
+
+  // --- fitted models ---
+
+  /// Keeps a fitted model ([model] names which: "read time", later "ranker"),
+  /// as JSON, with how it did on held-out data and whether it is in use.
+  void saveFit(String model, String fitted, {String heldOut = '{}', bool adopted = true}) =>
+      _db.execute(
+        'INSERT INTO fits (at, model, hyperparameters, held_out, adopted) VALUES (?, ?, ?, ?, ?)',
+        [DateTime.now().millisecondsSinceEpoch, model, fitted, heldOut, adopted ? 1 : 0],
+      );
+
+  /// The newest fit of [model] that was put in use, as saved.
+  String? adoptedFit(String model) =>
+      _db.select(
+            'SELECT hyperparameters FROM fits WHERE model = ? AND adopted = 1 '
+            'ORDER BY at DESC, id DESC LIMIT 1',
+            [model],
+          ).firstOrNull?['hyperparameters']
+          as String?;
 
   /// Where you stopped reading [postId]: the top-level block at the top of
   /// the window, and how far down that block (0 to 1).
@@ -407,3 +581,26 @@ DateTime? _time(Object? millis) =>
     millis == null ? null : DateTime.fromMillisecondsSinceEpoch(millis as int, isUtc: true);
 
 Uri? _uri(Object? text) => text == null ? null : Uri.tryParse(text as String);
+
+/// What you did with one post, as the read time model sees it.
+class ReadingRecord {
+  const ReadingRecord({
+    required this.postId,
+    required this.blogId,
+    required this.words,
+    required this.counts,
+    required this.depth,
+    required this.activeTime,
+  });
+
+  final int postId;
+  final int blogId;
+  final int words;
+  final ContentCounts counts;
+
+  /// The farthest you got through it, 0 to 1.
+  final double depth;
+
+  /// Time spent actively reading it, every session together.
+  final Duration activeTime;
+}

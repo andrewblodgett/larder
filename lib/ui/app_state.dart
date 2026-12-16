@@ -106,6 +106,21 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  /// Closes the app. A post being read is left first, so it saves where you
+  /// were and how long you read: closing the window skips that otherwise.
+  Future<void> quit() async {
+    if (_reading != null) {
+      closePost();
+      // The frame that takes the reader away saves its session. A window
+      // that is minimized may not draw one, so not forever.
+      await WidgetsBinding.instance.endOfFrame.timeout(
+        const Duration(milliseconds: 500),
+        onTimeout: () {},
+      );
+    }
+    await window.close();
+  }
+
   void hideChrome() {
     if (_chromeHidden || _reading == null) return;
     _chromeHidden = true;
@@ -144,7 +159,7 @@ class AppState extends ChangeNotifier {
     if (ctrl && key == LogicalKeyboardKey.keyR) action = library.refresh;
     if (ctrl && key == LogicalKeyboardKey.digit1) action = () => show(LarderPage.home);
     if (ctrl && key == LogicalKeyboardKey.digit2) action = () => show(LarderPage.blogs);
-    if (ctrl && key == LogicalKeyboardKey.keyQ) action = window.close;
+    if (ctrl && key == LogicalKeyboardKey.keyQ) action = quit;
     if (key == LogicalKeyboardKey.f11) action = window.toggleFullscreen;
     if (key == LogicalKeyboardKey.escape) {
       if (_subscribing) {

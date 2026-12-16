@@ -1,7 +1,11 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:larder/core/counts.dart';
 import 'package:larder/core/feed.dart';
 import 'package:larder/core/refresh.dart';
 import 'package:larder/core/store.dart';
+import 'package:sqlite3/sqlite3.dart';
 
 ParsedPost post(String guid, {String title = 'A post', DateTime? published, String html = ''}) =>
     ParsedPost(
@@ -147,5 +151,95 @@ void main() {
       expect(store.blog(alice), isNull);
       expect(store.latestPosts().keys, [bob]);
     });
+  });
+
+  group('milestone 4', () {
+    late int blog;
+    late int postId;
+    setUp(() {
+      blog = store.addBlog(feedUrl, feed([post('a', published: now)]), now: now);
+      postId = allPosts().single.id;
+    });
+
+    test('content counts come with a refresh, or are taken later', () {
+      expect(store.uncountedPosts().map((p) => p.id), [postId]); // added without counting
+      store.saveCounts({postId: const ContentCounts(pictures: 2, equations: 5)});
+      expect(store.uncountedPosts(), isEmpty);
+      expect(allPosts().single.counts, const ContentCounts(pictures: 2, equations: 5));
+
+      const counted = ContentCounts(tables: 1, code: 3);
+      store.savePosts(blog, [post('b')], counts: {'b': counted}, now: now);
+      expect(allPosts().firstWhere((p) => p.id != postId).counts, counted);
+      expect(store.uncountedPosts(), isEmpty);
+    });
+
+    test('reading time and depth add up across sessions', () {
+      store.recordDepth(postId, 0.4, at: now);
+      store.recordDwell(postId, const Duration(seconds: 90), at: now);
+      store.recordDepth(postId, 0.95, at: now);
+      store.recordDwell(postId, const Duration(seconds: 30), at: now);
+      final record = store.readingRecords().single;
+      expect(record.depth, 0.95);
+      expect(record.activeTime, const Duration(seconds: 120));
+      expect(record.blogId, blog);
+    });
+
+    test('a post only opened, never read for any time, is not a reading record', () {
+      store.recordOpen(postId, at: now);
+      store.recordDepth(postId, 1, at: now);
+      expect(store.readingRecords(), isEmpty);
+    });
+
+    test('a rating can be changed and taken away, and every change is kept', () {
+      expect(store.rating(postId), isNull);
+      store.setRating(postId, 3.5, at: now);
+      store.setRating(postId, 4, at: now);
+      expect(store.rating(postId), 4);
+      store.setRating(postId, null, at: now);
+      expect(store.rating(postId), isNull);
+    });
+
+    test('only half stars from 0.5 to 5 are ratings', () {
+      expect(() => store.setRating(postId, 3.3, at: now), throwsA(isA<SqliteException>()));
+      expect(() => store.setRating(postId, 0, at: now), throwsA(isA<SqliteException>()));
+    });
+
+    test('how much of each blog you open', () {
+      store.savePosts(blog, [post('old', published: DateTime.utc(2020))], now: now);
+      store.recordOpen(postId, at: now);
+      expect(store.readingByBlog(now.subtract(const Duration(days: 90)))[blog], (
+        published: 1,
+        opened: 1,
+      ));
+    });
+
+    test('the newest adopted fit is the one in use', () {
+      expect(store.adoptedFit('read time'), isNull);
+      store.saveFit('read time', '{"v":1}');
+      store.saveFit('read time', '{"v":2}');
+      store.saveFit('read time', '{"v":3}', adopted: false);
+      expect(store.adoptedFit('read time'), '{"v":2}');
+    });
+  });
+
+  test('a version 1 file is upgraded, its posts left to be counted', () {
+    final folder = Directory.systemTemp.createTempSync('larder_store');
+    final path = '${folder.path}/larder.db';
+    // A version 1 file: today's, without what version 2 added.
+    final v2 = Store.open(path)..addBlog(feedUrl, feed([post('a')]), now: now);
+    v2.close();
+    final raw = sqlite3.open(path)
+      ..execute('DROP INDEX events_by_kind')
+      ..execute('ALTER TABLE posts DROP COLUMN counted')
+      ..userVersion = 1;
+    raw.close();
+
+    final upgraded = Store.open(path);
+    expect(upgraded.uncountedPosts(), hasLength(1));
+    upgraded.close();
+    final check = sqlite3.open(path);
+    expect(check.userVersion, schemaVersion);
+    check.close();
+    folder.deleteSync(recursive: true);
   });
 }

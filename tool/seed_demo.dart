@@ -32,10 +32,18 @@ void main() {
     ],
     'Weekly Link Roundup': ['Links 51', 'Links 50', 'Links 49'],
   };
+  // Followed long enough ago to have a reading group on the Blogs page;
+  // the rest count as new.
+  const followedLongAgo = {
+    'Field Notes on Everything',
+    'Alice Reads Papers',
+    'Numerical Afternoons',
+  };
   var age = 3;
   blogs.forEach((title, posts) {
     final slug = title.toLowerCase().replaceAll(' ', '-');
     store.addBlog(
+      now: followedLongAgo.contains(title) ? now.subtract(const Duration(days: 200)) : null,
       Uri.parse('https://$slug.example/feed'),
       ParsedFeed(
         title: title,
@@ -58,7 +66,7 @@ void main() {
   for (final blog in store.blogs()) {
     if (blog.title == 'The Slow Garden') store.setLevel(blog.id, Level.pinned);
     if (blog.title == 'Weekly Link Roundup') store.setLevel(blog.id, Level.quiet);
-    if (blog.title == 'Alice Reads Papers') {
+    if (blog.title == 'Alice Reads Papers' || blog.title == 'Field Notes on Everything') {
       for (final post in store.postsOf(blog.id).skip(1)) {
         store.recordOpen(post.id);
       }

@@ -19,7 +19,7 @@ Future<void> main() async {
     window: AppWindow(),
     pictures: PictureCache.standard(),
   );
-  app.window.onCloseRequested = app.window.close;
+  app.window.onCloseRequested = app.quit;
   runApp(LarderApp(app: app));
   await app.start();
 }

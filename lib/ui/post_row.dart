@@ -1,5 +1,6 @@
-/// A post in a list (Home, a blog's page): its title, and how long ago it was
-/// posted. A post you have opened is dimmed slightly and stays where it is.
+/// A post in a list (Home, a blog's page): its title, about how long it will
+/// take you to read, and how long ago it was posted. A post you have opened is
+/// dimmed slightly and stays where it is.
 library;
 
 import 'package:flutter/widgets.dart';
@@ -10,9 +11,12 @@ import 'look.dart';
 import 'widgets.dart';
 
 class PostRow extends StatelessWidget {
-  const PostRow({super.key, required this.post, required this.onOpen});
+  const PostRow({super.key, required this.post, required this.minutes, required this.onOpen});
 
   final Post post;
+
+  /// The read time estimate, in whole minutes.
+  final int minutes;
   final VoidCallback onOpen;
 
   @override
@@ -37,7 +41,10 @@ class PostRow extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 20),
-            Text(ago(post.published), style: look.type.caption.copyWith(color: look.colors.faint)),
+            Text(
+              '$minutes min   ${ago(post.published)}',
+              style: look.type.caption.copyWith(color: look.colors.faint),
+            ),
           ],
         ),
       ),

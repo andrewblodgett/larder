@@ -1,14 +1,14 @@
-/// Every blog you follow, alphabetical, with when it last posted in place of
-/// an unread count, and its level. Pointing at a blog shows the levels to
-/// choose from; clicking its name opens its page. A blog whose refresh keeps
-/// failing says so in one faint line (the whole reason is on its page).
-///
-/// The plan also groups blogs by how much you read them; that waits for the
-/// reading signals of milestone 4.
+/// Every blog you follow, grouped by how much of it you read (see
+/// core/buckets.dart) and alphabetical within each group, with when it last
+/// posted in place of an unread count, and its level. Pointing at a blog
+/// shows the levels to choose from; clicking its name opens its page. A blog
+/// whose refresh keeps failing says so in one faint line (the whole reason is
+/// on its page).
 library;
 
 import 'package:flutter/widgets.dart';
 
+import '../core/buckets.dart';
 import '../core/dates.dart';
 import '../core/store.dart';
 import 'app_state.dart';
@@ -16,6 +16,7 @@ import 'column.dart';
 import 'home_page.dart' show EmptyPage;
 import 'level_choice.dart';
 import 'look.dart';
+import 'typography.dart';
 import 'widgets.dart';
 
 class BlogsPage extends StatelessWidget {
@@ -27,19 +28,35 @@ class BlogsPage extends StatelessWidget {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: app.library,
     builder: (context, _) {
-      final blogs = app.library.blogs;
-      if (blogs.isEmpty) return EmptyPage(app: app);
+      final library = app.library;
+      if (library.blogs.isEmpty) return EmptyPage(app: app);
+      final look = Look.of(context);
+      final groups = {
+        for (final bucket in ReadingBucket.values)
+          bucket: [
+            for (final blog in library.blogs)
+              if (library.buckets[blog.id] == bucket) blog,
+          ],
+      };
       return ColumnPage(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            for (final blog in blogs)
-              _BlogRow(
-                key: ValueKey(blog.id),
-                blog: blog,
-                onOpen: () => app.openBlog(blog.id),
-                onLevel: (level) => app.library.setLevel(blog.id, level),
-              ),
+            for (final MapEntry(key: bucket, value: blogs) in groups.entries)
+              if (blogs.isNotEmpty) ...[
+                Padding(
+                  padding: const EdgeInsets.only(top: 14, bottom: 4),
+                  child: CapsText(bucket.title, style: look.type.caps),
+                ),
+                for (final blog in blogs)
+                  _BlogRow(
+                    key: ValueKey(blog.id),
+                    blog: blog,
+                    onOpen: () => app.openBlog(blog.id),
+                    onLevel: (level) => library.setLevel(blog.id, level),
+                  ),
+                const SizedBox(height: 18),
+              ],
           ],
         ),
       );

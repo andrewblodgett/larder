@@ -52,7 +52,11 @@ class BlogPage extends StatelessWidget {
           if (index == 0) return header;
           if (posts.isEmpty) return Text('No posts yet.', style: look.type.caption);
           final post = posts[index - 1];
-          return PostRow(post: post, onOpen: () => app.openPost(post));
+          return PostRow(
+            post: post,
+            minutes: app.library.readTime.minutes(post),
+            onOpen: () => app.openPost(post),
+          );
         },
       );
     },

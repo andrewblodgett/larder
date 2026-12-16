@@ -56,7 +56,7 @@ class TopBar extends StatelessWidget {
                 const SizedBox(width: 16),
                 TextLink('Subscribe', style: look.type.caption, onTap: app.openSubscribe),
                 const SizedBox(width: 8),
-                _WindowButtons(window: window),
+                _WindowButtons(window: window, onClose: app.quit),
               ],
             ),
           ),
@@ -109,9 +109,12 @@ class BarTab extends StatelessWidget {
 }
 
 class _WindowButtons extends StatelessWidget {
-  const _WindowButtons({required this.window});
+  const _WindowButtons({required this.window, required this.onClose});
 
   final AppWindow window;
+
+  /// Closing goes through the app, which first saves what you were reading.
+  final VoidCallback onClose;
 
   @override
   Widget build(BuildContext context) {
@@ -126,7 +129,7 @@ class _WindowButtons extends StatelessWidget {
             onTap: window.toggleMaximize,
             tooltip: window.state.maximized ? 'Restore' : 'Maximize',
           ),
-          _WindowButton(glyph: _Glyph.close, onTap: window.close, tooltip: 'Close'),
+          _WindowButton(glyph: _Glyph.close, onTap: onClose, tooltip: 'Close'),
         ],
       ),
     );

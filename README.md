@@ -32,10 +32,23 @@ app has caught up after opening, and again when you come back to Home after an
 hour. A post you have opened is dimmed slightly and stays where it is. Click a
 blog's name for its page, with every post it has published.
 
+Every post shows about how long it will take you to read. The estimate starts
+from an average reading speed and learns yours from the posts you read to the
+end, along with which blogs are slower going and what pictures, tables, math and
+code add. At the end of a post you can rate it out of five stars, with halves
+(point at the left half of a star for the half); click the rating again to take
+it away. Ratings are optional, and teach the ranking that is coming.
+
+Larder notes how far you get through each post and how long you spend reading
+it (only while the window has focus and you have done something in the last
+half minute), and which posts you saw on Home. All of it stays in the database
+on your computer.
+
 Each blog has a level, set on the Blogs page (point at a blog) or on its page:
 Pinned blogs stay at the top of Home, Quiet ones stay off it, and Normal ones go
 where the order puts them. A blog that posts too much can go Quiet instead of
-being unsubscribed.
+being unsubscribed. The Blogs page groups blogs by how much of each you have read
+over the last three months.
 
 | Keys | Does |
 |---|---|

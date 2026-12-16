@@ -11,6 +11,7 @@ import 'dart:async';
 import 'dart:isolate';
 import 'dart:math' as math;
 
+import 'counts.dart';
 import 'feed.dart';
 import 'fetch.dart';
 import 'store.dart';
@@ -24,11 +25,20 @@ Duration backoff(int failures) {
   return Duration(minutes: math.min(minutes, 24 * 60).round());
 }
 
-/// Parsing a big feed takes long enough to stutter the interface, so it
-/// happens on another isolate. A top-level function, so the closure sent there
-/// holds only the text and the address, never the [Refresher].
-Future<ParsedFeed> _parseInBackground(String body, Uri url) =>
-    Isolate.run(() => parseFeed(body, url));
+/// Parsing a big feed (and counting the pictures, tables, equations and code
+/// in each post) takes long enough to stutter the interface, so it happens on
+/// another isolate. A top-level function, so the closure sent there holds only
+/// the text and the address, never the [Refresher].
+Future<(ParsedFeed, Map<String, ContentCounts>)> _parseInBackground(String body, Uri url) =>
+    Isolate.run(() {
+      final feed = parseFeed(body, url);
+      final counts = <String, ContentCounts>{};
+      for (final post in feed.posts) {
+        final counted = countSafely(post.html, post.url ?? url);
+        if (counted != null) counts[post.guid] = counted;
+      }
+      return (feed, counts);
+    });
 
 class RefreshSummary {
   const RefreshSummary({required this.checked, required this.newPosts, required this.failed});
@@ -86,8 +96,8 @@ class Refresher {
       }
       if (!result.ok) throw FetchError('the server answered ${result.status}');
       final url = result.url;
-      final feed = await _parseInBackground(result.body, url);
-      final added = store.savePosts(state.blogId, feed.posts, now: at);
+      final (feed, counts) = await _parseInBackground(result.body, url);
+      final added = store.savePosts(state.blogId, feed.posts, counts: counts, now: at);
       store.refreshed(
         state.blogId,
         at: at,

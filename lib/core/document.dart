@@ -39,6 +39,16 @@ class Document {
     }
   }
 
+  /// Every block, nested ones and footnotes' included.
+  Iterable<Block> get allBlocks sync* {
+    for (final block in [...blocks, for (final note in footnotes.values) ...note.blocks]) {
+      yield* _blocksIn(block);
+    }
+  }
+
+  /// Every inline, in nested blocks and footnotes too.
+  Iterable<Inline> get allInlines => allBlocks.expand(_ownInlines);
+
   /// Every footnote reference in the document, in reading order.
   Iterable<FootnoteRef> get footnoteRefs sync* {
     for (final block in blocks) {
@@ -270,6 +280,14 @@ Iterable<Inline> _ownInlines(Block block) => switch (block) {
   Details(:final summary) => summary,
   _ => const [],
 };
+
+/// [block] and every block inside it.
+Iterable<Block> _blocksIn(Block block) sync* {
+  yield block;
+  for (final child in _children(block)) {
+    yield* _blocksIn(child);
+  }
+}
 
 /// Every inline in [block] and the blocks inside it.
 Iterable<Inline> _inlinesIn(Block block) sync* {

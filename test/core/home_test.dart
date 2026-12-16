@@ -11,6 +11,7 @@ Blog blog(int id, String title, {int? lastDay, Level level = Level.normal}) => B
   lastFetch: null,
   lastPost: lastDay == null ? null : DateTime.utc(2026, 12, lastDay),
   error: null,
+  followed: DateTime.utc(2026),
 );
 
 List<String> titles(List<Blog> blogs) => [for (final b in blogs) b.title];

@@ -35,7 +35,9 @@ import '../look.dart';
 import '../widgets.dart';
 import 'blocks.dart';
 import 'picture.dart';
+import 'reading_session.dart';
 import 'scope.dart';
+import 'stars.dart';
 
 /// How long the pointer may be off a footnote and its popover before the
 /// popover closes, so moving from one to the other does not close it.
@@ -89,6 +91,12 @@ class _ReaderPageState extends State<ReaderPage> {
   /// Cleared once you scroll yourself.
   ({int block, double fraction})? _held;
 
+  /// How long you read and how far you got, saved as you go.
+  late final ReadingSession _session;
+
+  /// Your rating, shown at the end of the post.
+  double? _stars;
+
   Store get _store => widget.app.library.store;
   Uri get _postUrl => widget.post.url ?? Uri.parse('https://localhost/');
 
@@ -96,6 +104,8 @@ class _ReaderPageState extends State<ReaderPage> {
   void initState() {
     super.initState();
     _focus.requestFocus();
+    _session = ReadingSession(_store, widget.post.id)..onTick = _tick;
+    _stars = _store.rating(widget.post.id);
     _load();
   }
 
@@ -120,6 +130,9 @@ class _ReaderPageState extends State<ReaderPage> {
   void dispose() {
     _saveTimer?.cancel();
     _writePosition();
+    _session.end();
+    // After the session's last save, so the fit sees this reading.
+    unawaited(widget.app.library.refitReadTime());
     _noteTimer?.cancel();
     _scroll.dispose();
     _focus.dispose();
@@ -154,6 +167,19 @@ class _ReaderPageState extends State<ReaderPage> {
   /// You scrolled (or pressed a key, or clicked a link): the page is yours.
   void _letGo() => _held = null;
 
+  bool _touchedSinceOpening = false;
+
+  /// You did something here: the reading clock keeps running.
+  void _touched() {
+    _touchedSinceOpening = true;
+    _session.touch();
+  }
+
+  void _rate(double? stars) {
+    _store.setRating(widget.post.id, stars);
+    setState(() => _stars = stars);
+  }
+
   /// The block at the top of the window and how far into it.
   ({int block, double fraction})? _currentPosition() {
     if (!_scroll.hasClients) return null;
@@ -169,7 +195,31 @@ class _ReaderPageState extends State<ReaderPage> {
     return null;
   }
 
+  /// How far through the post's text the bottom of the window is, 0 to 1.
+  double? _depth() {
+    if (!_scroll.hasClients || _blockKeys.isEmpty) return null;
+    final first = _blockBox(0), last = _blockBox(_blockKeys.length - 1);
+    if (first == null || last == null) return null;
+    final top = first.top, bottom = last.top + last.height;
+    if (bottom <= top) return 1;
+    final seen = _scroll.offset + _scroll.position.viewportDimension;
+    return ((seen - top) / (bottom - top)).clamp(0.0, 1.0);
+  }
+
+  /// Every [ReadingSession.saveEvery]: measure the depth and save.
+  void _tick() {
+    final depth = _depth();
+    if (depth != null) _session.reached(depth);
+    _session.save();
+  }
+
   void _scrolled() {
+    // Only your own scrolling measures how far you got: the page's first
+    // layout, with pictures not yet in, is shorter than the real thing.
+    if (_held == null && _touchedSinceOpening) {
+      final depth = _depth();
+      if (depth != null) _session.reached(depth);
+    }
     _position = _held ?? _currentPosition() ?? _position;
     _saveTimer?.cancel();
     _saveTimer = Timer(const Duration(seconds: 1), _writePosition);
@@ -267,6 +317,7 @@ class _ReaderPageState extends State<ReaderPage> {
 
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
     if (event is! KeyDownEvent && event is! KeyRepeatEvent) return KeyEventResult.ignored;
+    _touched();
     final key = event.logicalKey;
     final keyboard = HardwareKeyboard.instance;
     if (key == LogicalKeyboardKey.escape) {
@@ -316,35 +367,43 @@ class _ReaderPageState extends State<ReaderPage> {
     return Focus(
       focusNode: _focus,
       onKeyEvent: _onKey,
-      child: Stack(
-        key: _stackKey,
-        children: [
-          Positioned.fill(
-            child: document == null
-                ? _waiting(look)
-                : ReaderScope(
-                    document: document,
-                    body: look.type.body,
-                    pictures: widget.app.pictures,
-                    onLink: _followLink,
-                    onHoverLink: (url) => setState(() => _hoveredLink = url),
-                    onFootnote: _showNote,
-                    onLeaveFootnote: _leaveNote,
-                    onPicture: _showPicture,
-                    child: _article(look, document),
-                  ),
-          ),
-          if (_hoveredLink != null) _statusLine(look, _hoveredLink!),
-          if (_note != null && document != null) ..._popover(look, document, _note!),
-          if (_fullPicture != null)
+      // Any pointer activity counts as reading (see ReadingSession).
+      child: Listener(
+        behavior: HitTestBehavior.translucent,
+        onPointerHover: (_) => _touched(),
+        onPointerMove: (_) => _touched(),
+        onPointerDown: (_) => _touched(),
+        onPointerSignal: (_) => _touched(),
+        child: Stack(
+          key: _stackKey,
+          children: [
             Positioned.fill(
-              child: FullPicture(
-                picture: _fullPicture!.$1,
-                data: _fullPicture!.$2,
-                onClose: () => setState(() => _fullPicture = null),
-              ),
+              child: document == null
+                  ? _waiting(look)
+                  : ReaderScope(
+                      document: document,
+                      body: look.type.body,
+                      pictures: widget.app.pictures,
+                      onLink: _followLink,
+                      onHoverLink: (url) => setState(() => _hoveredLink = url),
+                      onFootnote: _showNote,
+                      onLeaveFootnote: _leaveNote,
+                      onPicture: _showPicture,
+                      child: _article(look, document),
+                    ),
             ),
-        ],
+            if (_hoveredLink != null) _statusLine(look, _hoveredLink!),
+            if (_note != null && document != null) ..._popover(look, document, _note!),
+            if (_fullPicture != null)
+              Positioned.fill(
+                child: FullPicture(
+                  picture: _fullPicture!.$1,
+                  data: _fullPicture!.$2,
+                  onClose: () => setState(() => _fullPicture = null),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -422,6 +481,12 @@ class _ReaderPageState extends State<ReaderPage> {
                       key: _blockKeys[i],
                       child: BlockView(document.blocks[i], last: i == document.blocks.length - 1),
                     ),
+                  const SizedBox(height: 64),
+                  // Optional, and where you meet it only once you have read
+                  // to the end.
+                  Center(
+                    child: StarRating(stars: _stars, onChanged: _rate),
+                  ),
                 ],
               ),
             ),
@@ -439,6 +504,10 @@ class _ReaderPageState extends State<ReaderPage> {
       children: [
         Text(post.blogTitle, style: look.type.label.copyWith(color: look.colors.detail)),
         Text(ago(post.published), style: look.type.caption.copyWith(color: look.colors.faint)),
+        Text(
+          '${widget.app.library.readTime.minutes(post)} min',
+          style: look.type.caption.copyWith(color: look.colors.faint),
+        ),
         if (url != null)
           TextLink(
             'Open in browser',
