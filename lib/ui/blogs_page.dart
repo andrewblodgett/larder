@@ -50,23 +50,23 @@ class BlogsPage extends StatelessWidget {
         ].take(lists.postsPerBlog).toList(),
         app: app,
       );
-      return ColumnPage(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            for (final blog in loud) group(blog),
-            if (quiet.isNotEmpty) ...[
-              Padding(
-                padding: const EdgeInsets.only(top: 10, bottom: 18),
-                child: Text(
-                  'Quiet: off Home, except for a post Larder is sure you will like.',
-                  style: look.type.small,
-                ),
-              ),
-              for (final blog in quiet) group(blog),
-            ],
-          ],
+      final quietNote = Padding(
+        padding: const EdgeInsets.only(top: 10, bottom: 18),
+        child: Text(
+          'Quiet: off Home, except for a post Larder is sure you will like.',
+          style: look.type.small,
         ),
+      );
+      // Built as they scroll into view: with hundreds of blogs, most are
+      // off screen.
+      final items = <Widget Function()>[
+        for (final blog in loud) () => group(blog),
+        if (quiet.isNotEmpty) () => quietNote,
+        for (final blog in quiet) () => group(blog),
+      ];
+      return ColumnPage.list(
+        itemCount: items.length,
+        itemBuilder: (context, index) => items[index](),
       );
     },
   );

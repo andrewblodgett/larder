@@ -86,7 +86,7 @@ class PostRow extends StatelessWidget {
                   if (note case final note?)
                     Padding(
                       padding: const EdgeInsets.only(top: 2),
-                      child: Text(note, style: look.type.small.copyWith(color: look.colors.faint)),
+                      child: Text(note, style: look.type.small),
                     ),
                 ],
               ),

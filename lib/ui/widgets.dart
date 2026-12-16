@@ -84,6 +84,49 @@ class TextLink extends StatelessWidget {
   }
 }
 
+/// A [TextLink] for something with no undo, such as unsubscribing: the first
+/// click only asks, by changing the words to [confirm] in ink, and a second
+/// click does it. Moving the pointer away asks again next time.
+class ConfirmLink extends StatefulWidget {
+  const ConfirmLink(
+    this.label, {
+    super.key,
+    required this.confirm,
+    required this.onConfirmed,
+    this.style,
+  });
+
+  final String label;
+
+  /// What it says after the first click: "Click again to …".
+  final String confirm;
+  final VoidCallback onConfirmed;
+  final TextStyle? style;
+
+  @override
+  State<ConfirmLink> createState() => _ConfirmLinkState();
+}
+
+class _ConfirmLinkState extends State<ConfirmLink> {
+  bool _asking = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final look = Look.of(context);
+    final style = widget.style ?? look.type.text.copyWith(color: look.colors.detail);
+    return MouseRegion(
+      onExit: (_) {
+        if (_asking) setState(() => _asking = false);
+      },
+      child: TextLink(
+        _asking ? widget.confirm : widget.label,
+        style: _asking ? style.copyWith(color: look.colors.ink) : style,
+        onTap: _asking ? widget.onConfirmed : () => setState(() => _asking = true),
+      ),
+    );
+  }
+}
+
 /// One of a few words to choose from, all in view: the chosen one in ink,
 /// underlined in the accent; the others in detail until hovered. Used by the
 /// settings page and a blog's level, so every choice looks the same.

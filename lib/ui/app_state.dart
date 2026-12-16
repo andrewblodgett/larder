@@ -86,7 +86,12 @@ class AppState extends ChangeNotifier {
     if (!settings.behaviour.fadeTopBar) _chromeHidden = false;
     notifyListeners();
     if (frostChanged) await window.setFrost(settings.appearance.frost);
-    await _settingsWriter?.write(settings.toJsonText());
+    try {
+      await _settingsWriter?.write(settings.toJsonText());
+    } on FileSystemException catch (error) {
+      // The change still holds until Larder closes.
+      debugPrint('the settings could not be saved: $error');
+    }
   }
 
   late final _settingsWriter = settingsFile == null ? null : WholeFile(settingsFile!);
@@ -159,6 +164,7 @@ class AppState extends ChangeNotifier {
     _blogPage = blogId;
     _reading = null;
     _sheet = null;
+    _chromeHidden = false;
     _saveSession();
     notifyListeners();
   }
@@ -266,8 +272,10 @@ class AppState extends ChangeNotifier {
   /// was showing, unless the setting says to start with none. Nothing is recorded as opened: you had opened them then.
   void restoreTabs() {
     final file = sessionFile;
-    if (file == null || !file.existsSync() || !_settings.behaviour.reopenTabs) return;
-    final session = TabSession.fromJsonText(file.readAsStringSync());
+    if (file == null || !_settings.behaviour.reopenTabs) return;
+    final text = readTextOrNull(file);
+    if (text == null) return;
+    final session = TabSession.fromJsonText(text);
     _tabs
       ..clear()
       ..addAll(library.store.postsWithIds(session.open));

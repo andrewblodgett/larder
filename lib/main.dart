@@ -10,6 +10,7 @@ import 'core/store.dart';
 import 'platform/picture_cache.dart';
 import 'platform/places.dart';
 import 'platform/single_instance.dart';
+import 'platform/whole_file.dart';
 import 'platform/window.dart';
 import 'ui/app.dart';
 import 'ui/app_state.dart';
@@ -34,9 +35,10 @@ Future<void> main(List<String> arguments) async {
     window: AppWindow(),
     pictures: PictureCache.standard(),
     instance: instance,
-    settings: settingsFile.existsSync()
-        ? Settings.fromJsonText(settingsFile.readAsStringSync())
-        : const Settings(),
+    settings: switch (readTextOrNull(settingsFile)) {
+      final String text => Settings.fromJsonText(text),
+      null => const Settings(),
+    },
     settingsFile: settingsFile,
     sessionFile: File('${dataFolder()}/session.json'),
   )..restoreTabs();

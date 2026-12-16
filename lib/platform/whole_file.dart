@@ -5,6 +5,16 @@ library;
 
 import 'dart:io';
 
+/// [file]'s text, or null if it is missing or cannot be read as UTF-8 text
+/// (a disk error, or something other than Larder wrote it).
+String? readTextOrNull(File file) {
+  try {
+    return file.readAsStringSync();
+  } on FileSystemException {
+    return null;
+  }
+}
+
 class WholeFile {
   WholeFile(this.file);
 

@@ -470,4 +470,30 @@ void main() {
     check.close();
     folder.deleteSync(recursive: true);
   });
+
+  test('an upgrade that fails partway leaves the file as it was, to try again', () {
+    final folder = Directory.systemTemp.createTempSync('larder_store');
+    addTearDown(() => folder.deleteSync(recursive: true));
+    final path = '${folder.path}/larder.db';
+    Store.open(path).close();
+    // A version 4 file whose upgrade to 5 will fail at its last statement
+    // (the column it adds is already there), after making the search index.
+    final raw = sqlite3.open(path)
+      ..execute('DROP TABLE post_text')
+      ..execute('DROP TRIGGER post_text_insert')
+      ..execute('DROP TRIGGER post_text_update')
+      ..execute('DROP TRIGGER post_text_delete')
+      ..userVersion = 4;
+    raw.close();
+
+    expect(() => Store.open(path), throwsA(isA<SqliteException>()));
+    final check = sqlite3.open(path);
+    expect(check.userVersion, 4);
+    expect(
+      check.select("SELECT name FROM sqlite_master WHERE name = 'post_text'"),
+      isEmpty,
+      reason: 'the half-done upgrade was undone',
+    );
+    check.close();
+  });
 }

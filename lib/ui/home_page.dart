@@ -91,7 +91,7 @@ class _HomePageState extends State<HomePage> {
         for (final post in library.home)
           if (paywalled || !post.paywalled) post,
       ];
-      if (_rows.isEmpty) return const _NothingOnHome();
+      if (_rows.isEmpty) return _NothingOnHome(reach: library.homeReach);
       final onPage = {for (final post in _rows) post.id};
       _rowKeys.removeWhere((id, _) => !onPage.contains(id));
       // Look once this layout is on screen.
@@ -125,16 +125,19 @@ class _HomePageState extends State<HomePage> {
   );
 }
 
-/// Home with nothing unread from the last two months.
+/// Home with nothing unread from as far back as it looks ([reach], a
+/// setting).
 class _NothingOnHome extends StatelessWidget {
-  const _NothingOnHome();
+  const _NothingOnHome({required this.reach});
+
+  final Duration reach;
 
   @override
   Widget build(BuildContext context) {
     final look = Look.of(context);
     return Center(
       child: Text(
-        'Nothing unread from the last two months. Every blog is on the Blogs page.',
+        'Nothing unread from the last ${reach.inDays} days. Every blog is on the Blogs page.',
         style: look.type.small,
       ),
     );

@@ -54,6 +54,10 @@ class Refresher {
   final Store store;
   final Fetcher fetcher;
 
+  /// Set when the app closes: a refresh still under way saves nothing more,
+  /// as the store is closed.
+  bool stopped = false;
+
   /// Refreshes every blog that is not backing off. [onProgress] is called
   /// after each blog, so the interface can update as posts arrive.
   Future<RefreshSummary> refreshAll({DateTime? now, void Function()? onProgress}) async {
@@ -65,7 +69,7 @@ class Refresher {
     var newPosts = 0, failed = 0, next = 0;
 
     Future<void> worker() async {
-      while (next < due.length) {
+      while (next < due.length && !stopped) {
         final state = due[next++];
         final outcome = await refreshOne(state, now: start);
         if (outcome == null) {
@@ -90,6 +94,7 @@ class Refresher {
         etag: state.etag,
         lastModified: state.lastModified,
       );
+      if (stopped) return null;
       if (result.notModified) {
         store.refreshed(state.blogId, at: at);
         return 0;
@@ -97,6 +102,7 @@ class Refresher {
       if (!result.ok) throw FetchError('the server answered ${result.status}');
       final url = result.url;
       final (feed, counts) = await _parseInBackground(result.body, url);
+      if (stopped) return null;
       final added = store.savePosts(state.blogId, feed.posts, counts: counts, now: at);
       store.refreshed(
         state.blogId,
@@ -108,6 +114,7 @@ class Refresher {
       );
       return added;
     } on Exception catch (error) {
+      if (stopped) return null;
       store.failed(state.blogId, error: '$error', retryAfter: at.add(backoff(state.failures + 1)));
       return null;
     }

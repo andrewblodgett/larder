@@ -187,7 +187,16 @@ class Store {
     _migrate();
   }
 
-  factory Store.open(String path) => Store._(sqlite3.open(path));
+  factory Store.open(String path) {
+    final db = sqlite3.open(path);
+    try {
+      return Store._(db);
+    } catch (_) {
+      // An upgrade failed: let go of the file, so a later try can open it.
+      db.close();
+      rethrow;
+    }
+  }
   factory Store.inMemory() => Store._(sqlite3.openInMemory());
 
   final Database _db;
@@ -195,7 +204,7 @@ class Store {
   void close() => _db.close();
 
   void _migrate() {
-    if (_db.userVersion < 1) {
+    _step(1, () {
       _db.execute('''
         CREATE TABLE feeds (
           id INTEGER PRIMARY KEY,
@@ -259,24 +268,21 @@ class Store {
           adopted INTEGER NOT NULL
         );
       ''');
-      _db.userVersion = 1;
-    }
-    if (_db.userVersion < 2) {
+    });
+    _step(2, () {
       // Whether a post's content counts have been taken: posts saved before
       // version 2 have zeros that mean "not counted yet", not "none".
       _db.execute('''
         ALTER TABLE posts ADD COLUMN counted INTEGER NOT NULL DEFAULT 0;
         CREATE INDEX events_by_kind ON events (kind, post_id);
       ''');
-      _db.userVersion = 2;
-    }
-    if (_db.userVersion < 3) {
+    });
+    _step(3, () {
       // Which model a post's embeddings came from (null: not embedded yet), so
       // a new model embeds everything again rather than mixing two spaces.
       _db.execute('ALTER TABLE posts ADD COLUMN embedded_with TEXT');
-      _db.userVersion = 3;
-    }
-    if (_db.userVersion < 4) {
+    });
+    _step(4, () {
       // Posts you saved for later, which the Continue tab keeps.
       _db.execute('''
         CREATE TABLE saved (
@@ -284,9 +290,8 @@ class Store {
           at INTEGER NOT NULL
         )
       ''');
-      _db.userVersion = 4;
-    }
-    if (_db.userVersion < 5) {
+    });
+    _step(5, () {
       // Posts' words, for search (Ctrl+P), kept in step with the posts by
       // triggers. Its rowid is the post's id. Porter stemming, so "reading"
       // finds "read"; unicode61 folds case and accents.
@@ -312,9 +317,8 @@ class Store {
       // What came of looking at a post's page for the rest of its text
       // (null: not looked yet); see ArticleState.
       _db.execute('ALTER TABLE posts ADD COLUMN article TEXT');
-      _db.userVersion = 5;
-    }
-    if (_db.userVersion < 6) {
+    });
+    _step(6, () {
       // A post counts as read once it has a 'read' event, which can now come
       // after the 'open' (see Behaviour.markRead). Until now opening was
       // reading.
@@ -322,13 +326,27 @@ class Store {
         INSERT INTO events (post_id, kind, at)
           SELECT post_id, 'read', MIN(at) FROM events WHERE kind = 'open' GROUP BY post_id
       ''');
-      _db.userVersion = 6;
-    }
-    if (_db.userVersion < 7) {
+    });
+    _step(7, () {
       // Your own name for a blog (null: the feed's), kept when the feed
       // renames itself.
       _db.execute('ALTER TABLE feeds ADD COLUMN name TEXT');
-      _db.userVersion = 7;
+    });
+  }
+
+  /// Runs one upgrade, to [version], if the file is older: all of it or
+  /// none, so quitting halfway never leaves a file that is neither version
+  /// (which would fail the next start, half-upgraded).
+  void _step(int version, void Function() upgrade) {
+    if (_db.userVersion >= version) return;
+    _db.execute('BEGIN');
+    try {
+      upgrade();
+      _db.userVersion = version;
+      _db.execute('COMMIT');
+    } catch (_) {
+      _db.execute('ROLLBACK');
+      rethrow;
     }
   }
 
@@ -937,9 +955,11 @@ class Store {
   /// there: consistent even while Larder is writing, since SQLite copies one
   /// moment of it.
   void backUpTo(String path) {
-    final file = File(path);
-    if (file.existsSync()) file.deleteSync();
-    _db.execute('VACUUM INTO ?', [path]);
+    // Made beside it first, so a failed backup leaves the old one whole.
+    final beside = File('$path.new');
+    if (beside.existsSync()) beside.deleteSync();
+    _db.execute('VACUUM INTO ?', [beside.path]);
+    beside.renameSync(path);
   }
 
   // --- whole articles ---

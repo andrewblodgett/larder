@@ -9,6 +9,7 @@ library;
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 const userAgent = 'Larder/0.1 (personal feed reader; +https://github.com/andrewblodgett/larder)';
 
@@ -98,15 +99,16 @@ class Fetcher {
         response.redirects.isNotEmpty &&
         response.redirects.every((hop) => hop.statusCode == 301 || hop.statusCode == 308);
 
-    final bytes = <int>[];
+    // A BytesBuilder keeps a byte per byte, where a List<int> takes eight.
+    final bytes = BytesBuilder(copy: false);
     await for (final chunk in response) {
-      bytes.addAll(chunk);
+      bytes.add(chunk);
       if (bytes.length > maxBytes) throw const FetchError('response too large');
     }
     return FetchResult(
       status: response.statusCode,
       url: finalUrl,
-      body: _decode(bytes, response.headers.contentType),
+      body: decodeBody(bytes.takeBytes(), response.headers.contentType?.charset),
       etag: response.headers.value(HttpHeaders.etagHeader),
       lastModified: response.headers.value(HttpHeaders.lastModifiedHeader),
       contentType: response.headers.contentType?.mimeType,
@@ -117,10 +119,28 @@ class Fetcher {
   void close() => _client.close(force: true);
 }
 
-/// UTF-8 unless the server names another charset Dart knows. Malformed bytes
+/// Charsets with one byte per character. Latin-1's bytes are their own code
+/// points; Windows-1252, which servers often send while calling it Latin-1,
+/// differs only in 0x80 to 0x9F (curly quotes, dashes, the euro sign), so it
+/// is read the same way with those mapped (see [_windows1252High]).
+const _singleByte = {'iso-8859-1', 'latin1', 'windows-1252', 'cp1252', 'us-ascii', 'ascii'};
+
+/// UTF-8 unless the server names a single-byte [charset]. Malformed bytes
 /// become U+FFFD rather than failing the whole feed.
-String _decode(List<int> bytes, ContentType? type) {
-  final charset = type?.charset?.toLowerCase();
-  if (charset == 'iso-8859-1' || charset == 'latin1') return latin1.decode(bytes);
-  return utf8.decode(bytes, allowMalformed: true);
+String decodeBody(List<int> bytes, String? charset) {
+  if (!_singleByte.contains(charset?.toLowerCase())) {
+    return utf8.decode(bytes, allowMalformed: true);
+  }
+  return String.fromCharCodes([
+    for (final byte in bytes) byte >= 0x80 && byte <= 0x9F ? _windows1252High[byte - 0x80] : byte,
+  ]);
 }
+
+/// What Windows-1252 puts at 0x80 to 0x9F; its five unused bytes stay as
+/// they are.
+const _windows1252High = [
+  0x20AC, 0x81, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021, //
+  0x02C6, 0x2030, 0x0160, 0x2039, 0x0152, 0x8D, 0x017D, 0x8F, //
+  0x90, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014, //
+  0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0x9D, 0x017E, 0x0178, //
+];

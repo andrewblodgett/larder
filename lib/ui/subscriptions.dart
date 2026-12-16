@@ -33,30 +33,17 @@ class _SubscriptionsState extends State<Subscriptions> {
   /// The blogs ticked for unsubscribing together.
   final _ticked = <int>{};
 
-  /// Whether "Unsubscribe from N" was clicked once and waits for a second
-  /// click, so a stray click cannot drop a dozen blogs.
-  bool _confirming = false;
-
   /// What the last import or export did.
   String? _note;
 
   AppState get _app => widget.app;
 
-  void _tick(int blogId, bool ticked) => setState(() {
-    ticked ? _ticked.add(blogId) : _ticked.remove(blogId);
-    _confirming = false;
-  });
+  void _tick(int blogId, bool ticked) =>
+      setState(() => ticked ? _ticked.add(blogId) : _ticked.remove(blogId));
 
   void _unsubscribeTicked() {
-    if (!_confirming) {
-      setState(() => _confirming = true);
-      return;
-    }
     _app.unsubscribeAll({..._ticked});
-    setState(() {
-      _ticked.clear();
-      _confirming = false;
-    });
+    setState(_ticked.clear);
   }
 
   Future<void> _import() async {
@@ -117,12 +104,12 @@ class _SubscriptionsState extends State<Subscriptions> {
                 TextLink('Import OPML…', onTap: importing == null ? _import : null),
                 TextLink('Export OPML…', onTap: blogs.isEmpty ? null : _export),
                 if (_ticked.isNotEmpty)
-                  TextLink(
-                    _confirming
-                        ? 'Click again to unsubscribe from ${_count(_ticked.length)}'
-                        : 'Unsubscribe from ${_count(_ticked.length)}',
-                    onTap: _unsubscribeTicked,
-                    style: _confirming ? look.type.text.copyWith(color: look.colors.ink) : null,
+                  ConfirmLink(
+                    // A new choice of blogs asks again.
+                    key: ValueKey((_ticked.toList()..sort()).join(',')),
+                    'Unsubscribe from ${_count(_ticked.length)}',
+                    confirm: 'Click again to unsubscribe from ${_count(_ticked.length)}',
+                    onConfirmed: _unsubscribeTicked,
                   ),
               ],
             ),
@@ -167,7 +154,7 @@ String _importNote(ImportOutcome outcome) {
 String _nameOf(OpmlFeed feed) => feed.title.isEmpty ? '${feed.feedUrl}' : feed.title;
 
 /// One blog: a tick box, its name (click to rename), when it last posted or
-/// why checking it fails, its level, and Unsubscribe.
+/// why it could not be checked, its level, and Unsubscribe.
 class _BlogRow extends StatefulWidget {
   const _BlogRow({
     super.key,
@@ -276,7 +263,7 @@ class _BlogRowState extends State<_BlogRow> {
                     ),
                   ),
                 if (about.isNotEmpty) Text(about, style: small),
-                if (_blog.error case final error?) Text('Checking it fails: $error', style: small),
+                if (_blog.error case final error?) Text('Could not check it: $error', style: small),
                 const SizedBox(height: 2),
                 Wrap(
                   spacing: 18,
@@ -286,10 +273,11 @@ class _BlogRowState extends State<_BlogRow> {
                       level: _blog.level,
                       onChanged: (level) => widget.app.library.setLevel(_blog.id, level),
                     ),
-                    TextLink(
+                    ConfirmLink(
                       'Unsubscribe',
-                      onTap: () => widget.app.unsubscribe(_blog.id),
+                      confirm: 'Click again to unsubscribe',
                       style: small,
+                      onConfirmed: () => widget.app.unsubscribe(_blog.id),
                     ),
                   ],
                 ),

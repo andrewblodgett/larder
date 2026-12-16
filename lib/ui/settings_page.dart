@@ -388,7 +388,7 @@ class _SettingsPageState extends State<SettingsPage> {
           if (_dataNote case final note?)
             _Row(
               label: '',
-              child: Text(note, style: look.type.small.copyWith(color: look.colors.faint)),
+              child: Text(note, style: look.type.small),
             ),
         ],
       ),

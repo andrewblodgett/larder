@@ -42,6 +42,9 @@ import 'reading_session.dart';
 import 'scope.dart';
 import 'stars.dart';
 
+/// Footnotes' text against the post's, the same in a popover and at the end.
+const footnoteScale = 0.85;
+
 /// How long the pointer may be off a footnote and its popover before the
 /// popover closes, so moving from one to the other does not close it.
 const _footnoteGrace = Duration(milliseconds: 300);
@@ -377,7 +380,7 @@ class _ReaderPageState extends State<ReaderPage> {
     try {
       final data = await widget.app.pictures.load(picture.url);
       if (mounted) setState(() => _fullPicture = (picture, data));
-    } on PictureError {
+    } on Object {
       // It showed, so it loaded; if the cache lost it since, do nothing.
     }
   }
@@ -574,7 +577,7 @@ class _ReaderPageState extends State<ReaderPage> {
   /// there (Appearance.footnotes).
   Widget _notes(Look look, Document document) {
     final body = look.type.body;
-    final small = body.copyWith(fontSize: body.fontSize! * 0.86);
+    final small = body.copyWith(fontSize: body.fontSize! * footnoteScale);
     // A Builder, for a context under the page's ReaderScope.
     return Builder(
       builder: (context) => ReaderScope.within(
@@ -700,7 +703,7 @@ class _ReaderPageState extends State<ReaderPage> {
         ),
         child: ReaderScope(
           document: document,
-          body: body.copyWith(fontSize: body.fontSize! * 0.84, height: 1.5),
+          body: body.copyWith(fontSize: body.fontSize! * footnoteScale, height: 1.5),
           pictures: widget.app.pictures,
           onLink: _followLink,
           onHoverLink: (url) => setState(() => _hoveredLink = url),

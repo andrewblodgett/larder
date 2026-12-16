@@ -497,6 +497,13 @@ link resolves, and every footnote reference finds its footnote.
      renaming itself doesn't undo yours), levels, unsubscribing from several,
      and OPML import (four at a time; a feed that redirects to one you follow
      counts as followed) and export.
+   - An audit after that: schema upgrades run each in one transaction, so
+     quitting halfway leaves the file as it was; backups are made beside and
+     moved into place; Windows-1252 pages decode properly; a refresh reads
+     the lists again a few times a second rather than once per blog, and
+     stops writing once the app closes; the Blogs page builds only what is on
+     screen; every Unsubscribe asks with a second click; narrow tabs drop
+     their ×.
 
 The ranker is fifth on purpose. It needs real reading data, and steps 1 to 4 give
 you a reader worth using while that data accumulates.

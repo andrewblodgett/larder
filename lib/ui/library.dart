@@ -179,8 +179,6 @@ class Library extends ChangeNotifier {
   bool get refreshing => _refreshing;
   bool _refreshing = false;
 
-  /// How often every blog is checked, which the settings page sets. A change
-  /// takes effect from the next check.
   /// How far back Home looks for unread posts (a setting). Changing it
   /// takes Home's order again.
   Duration get homeReach => _homeReach;
@@ -192,6 +190,8 @@ class Library extends ChangeNotifier {
     _reload();
   }
 
+  /// How often every blog is checked, which the settings page sets. A change
+  /// takes effect from the next check.
   Duration get checkEvery => _checkEvery;
   Duration _checkEvery = const Settings().checkEvery;
   set checkEvery(Duration every) {
@@ -219,7 +219,9 @@ class Library extends ChangeNotifier {
     _refreshing = true;
     notifyListeners();
     try {
-      await _refresher.refreshAll(onProgress: _reload);
+      // Many blogs answer within moments of each other: the lists are read
+      // again at most a few times a second, not once for every blog.
+      await _refresher.refreshAll(onProgress: _reloadSoon);
     } finally {
       _refreshing = false;
       // Home's order is taken again once, when the app has caught up on what
@@ -649,6 +651,7 @@ class Library extends ChangeNotifier {
   /// Throws [DiscoveryError] with a sentence to show if it cannot.
   Future<String> subscribe(String address) async {
     final found = await discoverFeed(fetcher, address);
+    if (_disposed) return found.feed.title;
     store.addBlog(found.feedUrl, found.feed, etag: found.etag, lastModified: found.lastModified);
     // You just asked for its posts: Home takes them in at once.
     _takeHomeOrder(newVisit: false);
@@ -800,9 +803,20 @@ class Library extends ChangeNotifier {
     _reload();
   }
 
+  /// Reloads within [_reloadPause], once however many times it is asked.
+  void _reloadSoon() => _reloadTimer ??= Timer(_reloadPause, () {
+    _reloadTimer = null;
+    _reload();
+  });
+
+  Timer? _reloadTimer;
+  static const _reloadPause = Duration(milliseconds: 300);
+
   void _reload() {
     // A refresh or count still under way when the app closed.
     if (_disposed) return;
+    _reloadTimer?.cancel();
+    _reloadTimer = null;
     _blogs = store.blogs();
     _latest = store.latestPosts(perBlog: postsPerBlogChoices.last);
     final now = DateTime.now();
@@ -817,7 +831,9 @@ class Library extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _refresher.stopped = true;
     _timer?.cancel();
+    _reloadTimer?.cancel();
     importing.dispose();
     unawaited(_workers?.then((workers) => workers?.close()));
     fetcher.close();

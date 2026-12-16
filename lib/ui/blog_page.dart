@@ -62,7 +62,7 @@ class BlogPage extends StatelessWidget {
   );
 }
 
-class _Header extends StatefulWidget {
+class _Header extends StatelessWidget {
   const _Header({required this.blog, required this.onLevel, required this.onUnsubscribe});
 
   final Blog blog;
@@ -70,17 +70,8 @@ class _Header extends StatefulWidget {
   final VoidCallback onUnsubscribe;
 
   @override
-  State<_Header> createState() => _HeaderState();
-}
-
-class _HeaderState extends State<_Header> {
-  /// Unsubscribing has no undo, so the first click only asks.
-  bool _confirming = false;
-
-  @override
   Widget build(BuildContext context) {
     final look = Look.of(context);
-    final blog = widget.blog;
     final site = blog.siteUrl;
     final small = look.type.small;
     return Column(
@@ -95,20 +86,16 @@ class _HeaderState extends State<_Header> {
           children: [
             Text(lastPosted(blog), style: look.type.small),
             if (site != null) TextLink('Website', style: small, onTap: () => openInBrowser(site)),
-            MouseRegion(
-              onExit: (_) => setState(() => _confirming = false),
-              child: TextLink(
-                _confirming ? 'Click again to unsubscribe' : 'Unsubscribe',
-                style: _confirming ? small.copyWith(color: look.colors.ink) : small,
-                onTap: _confirming
-                    ? widget.onUnsubscribe
-                    : () => setState(() => _confirming = true),
-              ),
+            ConfirmLink(
+              'Unsubscribe',
+              confirm: 'Click again to unsubscribe',
+              style: small,
+              onConfirmed: onUnsubscribe,
             ),
           ],
         ),
         const SizedBox(height: 10),
-        LevelChoice(level: blog.level, onChanged: widget.onLevel),
+        LevelChoice(level: blog.level, onChanged: onLevel),
         if (blog.error != null) ...[
           const SizedBox(height: 10),
           Text('Could not check it: ${blog.error}', style: small),

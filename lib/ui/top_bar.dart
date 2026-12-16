@@ -161,36 +161,52 @@ class _PostTab extends StatelessWidget {
     final look = Look.of(context);
     return ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: widest),
-      child: Clickable(
-        onTap: onTap,
-        onMiddleClick: onClose,
-        tooltip: title,
-        builder: (context, hovered, focused) => Container(
-          height: topBarHeight,
-          padding: const EdgeInsets.only(left: 10, right: 4),
-          decoration: BoxDecoration(
-            border: Border(
-              bottom: BorderSide(
-                color: selected ? look.colors.accent : const Color(0x00000000),
-                width: 1.5,
-              ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          // With many tabs open, each gets too narrow for its ×: then it
+          // shows only what of its title fits (a middle click still closes).
+          final roomy = constraints.maxWidth >= narrowest;
+          return _tab(look, roomy: roomy);
+        },
+      ),
+    );
+  }
+
+  /// Below this width a tab drops its × and its padding.
+  static const narrowest = 64.0;
+
+  Widget _tab(Look look, {required bool roomy}) {
+    return Clickable(
+      onTap: onTap,
+      onMiddleClick: onClose,
+      tooltip: title,
+      builder: (context, hovered, focused) => Container(
+        height: topBarHeight,
+        padding: roomy ? const EdgeInsets.only(left: 10, right: 4) : const EdgeInsets.only(left: 4),
+        decoration: BoxDecoration(
+          border: Border(
+            bottom: BorderSide(
+              color: selected ? look.colors.accent : const Color(0x00000000),
+              width: 1.5,
             ),
           ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Flexible(
-                child: Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  softWrap: false,
-                  style: look.type.text.copyWith(
-                    color: selected || hovered || focused ? look.colors.ink : look.colors.detail,
-                  ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(
+              child: Text(
+                title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                softWrap: false,
+                style: look.type.text.copyWith(
+                  color: selected || hovered || focused ? look.colors.ink : look.colors.detail,
                 ),
               ),
-              // Always laid out, so the title does not jump when it appears.
+            ),
+            // Always laid out, so the title does not jump when it appears.
+            if (roomy)
               Opacity(
                 opacity: hovered || selected ? 1 : 0,
                 child: Clickable(
@@ -214,8 +230,7 @@ class _PostTab extends StatelessWidget {
                   ),
                 ),
               ),
-            ],
-          ),
+          ],
         ),
       ),
     );
