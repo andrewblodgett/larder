@@ -405,6 +405,71 @@ void main() {
       );
     });
 
+    test('other servers\' pictures of formulas become formulas too', () {
+      // QuickLaTeX, a WordPress plugin.
+      expect(
+        shown(
+          '<p>about <img class="ql-img-inline-formula quicklatex-auto-format" '
+          'alt="&#49;&#48;^&#123;&#49;&#51;&#125;" src="https://x.example/ql-cache/q.png"> FLOP</p>',
+        ),
+        'about [math 10^{13}] FLOP',
+      );
+      // Wikipedia.
+      expect(
+        shown(
+          r'<p>so <img class="mwe-math-fallback-image-inline" alt="{\displaystyle x^{2}}" '
+          'src="https://wikimedia.org/api/rest_v1/media/math/render/svg/abc"> holds</p>',
+        ),
+        r'so [math {\displaystyle x^{2}}] holds',
+      );
+      // CodeCogs, with the TeX in the address and its picture settings dropped.
+      expect(
+        shown(
+          r'<p>so <img src="https://latex.codecogs.com/svg.image?\dpi{110}\bg_white%2010^{15}"> '
+          'holds</p>',
+        ),
+        'so [math 10^{15}] holds',
+      );
+    });
+
+    test('a picture that is not a formula stays a picture', () {
+      final paragraph =
+          documentFromHtml(
+                '<p>a <img alt="x^2" src="https://blog.example/chart.png"> chart</p>',
+                Uri.parse('https://blog.example/post'),
+              ).blocks.single
+              as Paragraph;
+      expect(paragraph.inlines.whereType<PictureInline>(), hasLength(1));
+    });
+
+    test("MathJax's output saved into the page (LessWrong) is typeset from its TeX", () {
+      const formula =
+          '<span class="math-tex"><span class="mjpage"><span class="mjx-chtml">'
+          '<span class="mjx-math" aria-label="10^{13}"><span class="mjx-mrow" aria-hidden="true">'
+          '<span class="mjx-msubsup"><span class="mjx-base"><span class="mjx-mn">'
+          '<span class="mjx-char MJXc-TeX-main-R">10</span></span></span>'
+          '<span class="mjx-sup" style="font-size: 70.7%; vertical-align: 0.591em;">'
+          '<span class="mjx-mn"><span class="mjx-char MJXc-TeX-main-R">13</span></span></span>'
+          '</span></span></span></span></span></span>';
+      expect(shown('<p>an estimate of $formula FLOP</p>'), 'an estimate of [math 10^{13}] FLOP');
+    });
+
+    test('MathJax 3 is typeset from the MathML it keeps for screen readers', () {
+      const formula =
+          '<mjx-container class="MathJax" jax="CHTML"><mjx-math aria-hidden="true">'
+          '<mjx-mi class="mjx-i"><mjx-c class="mjx-c1D465"></mjx-c></mjx-mi></mjx-math>'
+          '<mjx-assistive-mml><math><msup><mi>x</mi><mn>2</mn></msup><mo>+</mo>'
+          '<mfrac><mn>1</mn><mi>n</mi></mfrac></math></mjx-assistive-mml></mjx-container>';
+      expect(shown('<p>then $formula grows</p>'), r'then [math {x}^{2} + \frac{1}{n}] grows');
+    });
+
+    test('a picture of an emoji becomes the emoji', () {
+      expect(
+        shown('<p>nice <img class="wp-smiley" alt="🙂" src="https://s.w.org/emoji/1f642.png"></p>'),
+        'nice 🙂',
+      );
+    });
+
     test('a formula inside a link keeps the link', () {
       final paragraph =
           documentFromHtml(

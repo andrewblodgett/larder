@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:larder/platform/picture_cache.dart';
@@ -54,5 +55,45 @@ void main() {
 
     final left = folder.listSync().map((entry) => entry.uri.pathSegments.last).toSet();
     expect(left, {'recent', 'arriving.part'});
+  });
+
+  group('see-through pictures are told apart by their header', () {
+    /// The start of a PNG: its signature and header, with [colorType], then
+    /// [chunks] (each a 4-letter type, empty) and the data.
+    Uint8List png(int colorType, [List<String> chunks = const []]) {
+      List<int> chunk(String type, List<int> data) => [
+        ...(ByteData(4)..setUint32(0, data.length)).buffer.asUint8List(),
+        ...type.codeUnits,
+        ...data,
+        0, 0, 0, 0, // the checksum, unread
+      ];
+      return Uint8List.fromList([
+        0x89,
+        0x50,
+        0x4E,
+        0x47,
+        0x0D,
+        0x0A,
+        0x1A,
+        0x0A,
+        ...chunk('IHDR', [0, 0, 0, 1, 0, 0, 0, 1, 8, colorType, 0, 0, 0]),
+        for (final type in chunks) ...chunk(type, const []),
+        ...chunk('IDAT', const []),
+      ]);
+    }
+
+    test('a PNG with alpha, or a transparent color, is see-through', () {
+      expect(PictureData(png(6), svg: false).seeThrough, isTrue);
+      expect(PictureData(png(4), svg: false).seeThrough, isTrue);
+      expect(PictureData(png(3, ['PLTE', 'tRNS']), svg: false).seeThrough, isTrue);
+    });
+
+    test('an opaque PNG or a JPEG is not, and an SVG always is', () {
+      expect(PictureData(png(2), svg: false).seeThrough, isFalse);
+      expect(PictureData(png(3, ['PLTE']), svg: false).seeThrough, isFalse);
+      final jpeg = Uint8List.fromList([0xFF, 0xD8, 0xFF, 0xE0, 0, 16]);
+      expect(PictureData(jpeg, svg: false).seeThrough, isFalse);
+      expect(PictureData(Uint8List.fromList('<svg/>'.codeUnits), svg: true).seeThrough, isTrue);
+    });
   });
 }

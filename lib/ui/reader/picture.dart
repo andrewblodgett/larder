@@ -67,12 +67,13 @@ class _PictureViewState extends State<PictureView> {
         if (snapshot.hasError) return _Missing(picture, reason: '${snapshot.error}');
         final data = snapshot.data;
         final shown = data == null ? _placeholder(context) : _image(data);
-        return Clickable(
-          onTap: link != null
-              ? () => scope.onLink(link)
-              : (data == null ? null : () => scope.onPicture(picture)),
-          builder: (context, hovered, focused) => shown,
-        );
+        // A picture among words (an icon, a formula) is as big as it gets
+        // already: clicking it opens nothing, unless it is a link.
+        final VoidCallback? onTap = link != null
+            ? () => scope.onLink(link)
+            : (data == null || widget.inline ? null : () => scope.onPicture(picture));
+        if (onTap == null) return shown;
+        return Clickable(onTap: onTap, builder: (context, hovered, focused) => shown);
       },
     );
   }
@@ -80,10 +81,15 @@ class _PictureViewState extends State<PictureView> {
   Widget _image(PictureData data) {
     final picture = widget.picture;
     final inTable = ReaderScope.of(context).inTable;
+    final look = Look.of(context);
     if (widget.inline) {
-      return data.svg
-          ? SvgPicture.memory(data.bytes, height: _inlineHeight)
-          : Image.memory(data.bytes, height: _inlineHeight, gaplessPlayback: true);
+      return onLightGround(
+        look,
+        data,
+        data.svg
+            ? SvgPicture.memory(data.bytes, height: _inlineHeight)
+            : Image.memory(data.bytes, height: _inlineHeight, gaplessPlayback: true),
+      );
     }
     final Widget image = data.svg
         ? SvgPicture.memory(data.bytes, width: inTable ? _tableWidth : picture.width)
@@ -94,13 +100,13 @@ class _PictureViewState extends State<PictureView> {
             gaplessPlayback: true,
             semanticLabel: picture.alt.isEmpty ? null : picture.alt,
           );
-    final look = Look.of(context);
     final dim = look.colors.isDark && look.appearance.dimPictures;
+    final grounded = onLightGround(look, data, image);
     return ConstrainedBox(
       constraints: BoxConstraints(maxWidth: inTable ? _tableWidth : double.infinity),
       // On a dark theme a bright picture glares; a little of the ground
       // showing through calms it.
-      child: dim ? Opacity(opacity: 0.85, child: image) : image,
+      child: dim ? Opacity(opacity: 0.85, child: grounded) : grounded,
     );
   }
 
@@ -120,6 +126,21 @@ class _PictureViewState extends State<PictureView> {
       child: AspectRatio(aspectRatio: ratio, child: box),
     );
   }
+}
+
+/// The light ground a see-through picture stands on, on a dark theme, as it
+/// would on the white page it was drawn for: black lines or a black formula
+/// on the theme's dark ground cannot be seen.
+const _lightGround = Color(0xFFF4F1EA);
+
+/// [image], on a light ground if it is see-through and the theme is dark.
+/// The ground is exactly the picture's size: an opaque picture hides it.
+Widget onLightGround(Look look, PictureData data, Widget image) {
+  if (!look.colors.isDark || !data.seeThrough) return image;
+  return DecoratedBox(
+    decoration: BoxDecoration(color: _lightGround, borderRadius: BorderRadius.circular(2)),
+    child: image,
+  );
 }
 
 /// A picture that could not load: its description, in a thin outline, and a
@@ -152,8 +173,8 @@ class _Missing extends StatelessWidget {
 }
 
 /// A picture filling the window, over the frosted background. Scroll or
-/// pinch to zoom, drag to move; Esc or a click outside closes it.
-class FullPicture extends StatelessWidget {
+/// pinch to zoom, drag to move; Esc, a click, or Close at the top closes it.
+class FullPicture extends StatefulWidget {
   const FullPicture({super.key, required this.picture, required this.data, required this.onClose});
 
   final Picture picture;
@@ -161,28 +182,59 @@ class FullPicture extends StatelessWidget {
   final VoidCallback onClose;
 
   @override
+  State<FullPicture> createState() => _FullPictureState();
+}
+
+class _FullPictureState extends State<FullPicture> {
+  /// Where the pointer went down, to tell a click (which closes) from a drag
+  /// (which moves the zoomed picture).
+  Offset? _down;
+
+  /// How far a click may wander and still be a click.
+  static const _clickSlop = 8.0;
+
+  @override
   Widget build(BuildContext context) {
     final look = Look.of(context);
-    return GestureDetector(
-      onTap: onClose,
-      child: ColoredBox(
-        color: look.colors.ground.withValues(alpha: 0.94),
-        child: InteractiveViewer(
-          maxScale: 8,
-          child: Center(
-            child: Padding(
-              padding: const EdgeInsets.all(32),
-              child: data.svg
-                  ? SvgPicture.memory(data.bytes, fit: BoxFit.contain)
-                  : Image.memory(
-                      data.bytes,
-                      fit: BoxFit.contain,
-                      filterQuality: FilterQuality.high,
-                    ),
+    final data = widget.data;
+    final image = data.svg
+        ? SvgPicture.memory(data.bytes, fit: BoxFit.contain)
+        : Image.memory(data.bytes, fit: BoxFit.contain, filterQuality: FilterQuality.high);
+    return Stack(
+      children: [
+        Positioned.fill(
+          // A Listener, not a tap recognizer: the zooming below takes part in
+          // gestures, and would win any tap that moved a pixel.
+          child: Listener(
+            behavior: HitTestBehavior.opaque,
+            onPointerDown: (event) => _down = event.position,
+            onPointerUp: (event) {
+              final down = _down;
+              _down = null;
+              if (down != null && (event.position - down).distance <= _clickSlop) {
+                widget.onClose();
+              }
+            },
+            child: ColoredBox(
+              color: look.colors.ground.withValues(alpha: 0.94),
+              child: InteractiveViewer(
+                maxScale: 8,
+                child: Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(48),
+                    child: onLightGround(look, data, image),
+                  ),
+                ),
+              ),
             ),
           ),
         ),
-      ),
+        Positioned(
+          top: 52,
+          right: 24,
+          child: TextLink('Close (Esc)', style: look.type.small, onTap: widget.onClose),
+        ),
+      ],
     );
   }
 }

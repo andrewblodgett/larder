@@ -19,6 +19,7 @@ import 'package:html/dom.dart' as dom;
 import 'package:html/parser.dart' as html;
 
 import 'document.dart';
+import 'mathml.dart';
 
 /// How wide, in pixels, pictures are fetched: about twice the reading column,
 /// for HiDPI screens.
@@ -597,6 +598,7 @@ class _Converter {
       }
     }
     if (_isMath(element)) return [MathInline(_tex(element), link: link)];
+    if (_emoji(element) case final emoji?) return [TextRun(emoji, marks: marks, link: link)];
     if (tag == 'img') {
       final picture = _picture(element, null);
       return picture == null ? const [] : [PictureInline(picture, link: link)];
@@ -732,36 +734,111 @@ double? _number(String? text) =>
 
 bool _isMath(dom.Element element) {
   final tag = element.localName;
-  if (tag == 'math') return true;
+  if (tag == 'math' || tag == 'mjx-container') return true;
   if (tag == 'script') return (element.attributes['type'] ?? '').startsWith('math/tex');
-  if (tag == 'img') return _isFormulaPicture(element);
+  if (tag == 'img') return _formulaPictureTex(element) != null;
   final classes = element.classes;
-  return classes.contains('katex') || classes.contains('katex-display');
+  if (classes.contains('katex') || classes.contains('katex-display')) return true;
+  return _isPrerenderedMathJax(element);
 }
 
-/// WordPress.com's picture of a `$latex …$` formula, drawn on its server,
-/// with the TeX as its description. Typeset here instead, it takes the post's
+/// The emoji a picture of one stands for (WordPress draws emoji as
+/// pictures, with the emoji as their description), or null. As text, it takes
+/// the desktop's own emoji, sized to the words around it.
+String? _emoji(dom.Element img) {
+  if (img.localName != 'img') return null;
+  final classes = img.classes;
+  if (!classes.contains('emoji') && !classes.contains('wp-smiley')) return null;
+  final alt = (img.attributes['alt'] ?? '').trim();
+  return alt.isEmpty || alt.runes.length > 8 ? null : alt;
+}
+
+/// MathJax 2's output saved into the page (LessWrong does this): nested
+/// `mjx-` spans, each glyph its own, with the TeX kept for screen readers in
+/// the formula's aria-label.
+bool _isPrerenderedMathJax(dom.Element element) {
+  final classes = element.classes;
+  if (!classes.contains('mjpage') && !classes.contains('mjx-chtml')) return false;
+  return _mathJaxLabel(element) != null;
+}
+
+String? _mathJaxLabel(dom.Element element) {
+  final label = element.querySelector('.mjx-math[aria-label]')?.attributes['aria-label']?.trim();
+  return label == null || label.isEmpty ? null : label;
+}
+
+/// The TeX of a picture of a formula, drawn on a server: WordPress.com's
+/// `$latex …$`, the QuickLaTeX plugin's, Wikipedia's (each with the TeX as
+/// the picture's description) or CodeCogs' (with it in the address). Null
+/// for any other picture. Typeset here instead, a formula takes the post's
 /// size and color, where the picture is dark on any background.
-bool _isFormulaPicture(dom.Element img) =>
-    img.classes.contains('latex') && (img.attributes['alt'] ?? '').trim().isNotEmpty;
+String? _formulaPictureTex(dom.Element img) {
+  final alt = _withoutDelimiters(img.attributes['alt'] ?? '');
+  final classes = img.classes;
+  final named =
+      classes.contains('latex') ||
+      classes.any((c) => c.startsWith('ql-img-') || c.startsWith('mwe-math-fallback-image'));
+  if (named && alt.isNotEmpty) return alt;
+  final src = Uri.tryParse(img.attributes['src'] ?? '');
+  if (src != null && src.host == 'latex.codecogs.com' && src.query.isNotEmpty) {
+    if (alt.isNotEmpty) return alt;
+    // Settings for the picture come first: \dpi{110}, \bg_white, \fn_cm.
+    final tex = Uri.decodeComponent(src.query)
+        .replaceAll(RegExp(r'\\(?:dpi\{\d+\}|bg_\w+|bg\{\w+\}|fn_\w+)\s*'), '');
+    return tex.trim().isEmpty ? null : tex.trim();
+  }
+  return null;
+}
+
+/// [tex] without the $…$, \(…\) or \[…\] some descriptions wrap it in.
+String _withoutDelimiters(String tex) {
+  final trimmed = tex.trim();
+  final match = RegExp(
+    r'^(?:\$\$(.*)\$\$|\$(.*)\$|\\\((.*)\\\)|\\\[(.*)\\\])$',
+    dotAll: true,
+  ).firstMatch(trimmed);
+  if (match == null) return trimmed;
+  return (match[1] ?? match[2] ?? match[3] ?? match[4]!).trim();
+}
 
 bool _isDisplayMath(dom.Element element) {
-  if (element.localName == 'script') {
-    return (element.attributes['type'] ?? '').contains('mode=display');
+  final tag = element.localName;
+  if (tag == 'script') return (element.attributes['type'] ?? '').contains('mode=display');
+  if (tag == 'math') return element.attributes['display'] == 'block';
+  if (tag == 'mjx-container') return element.attributes['display'] == 'true';
+  if (tag == 'img') {
+    return element.classes.any(
+      (c) => c == 'ql-img-displayed-equation' || c == 'mwe-math-fallback-image-display',
+    );
   }
-  if (element.localName == 'math') return element.attributes['display'] == 'block';
-  return element.classes.contains('katex-display');
+  final classes = element.classes;
+  return classes.contains('katex-display') ||
+      classes.contains('mjpage__block') ||
+      classes.contains('MJXc-display') ||
+      element.querySelector('.MJXc-display') != null;
 }
 
 /// The TeX source of a math element: a MathJax script's text, a formula
-/// picture's description (see [_isFormulaPicture]), or the
-/// annotation KaTeX and MathML keep it in. MathML without TeX falls back to its
-/// text, which is at least readable.
+/// picture's (see [_formulaPictureTex]), MathJax's aria-label, the annotation
+/// KaTeX keeps it in, or MathML's, turned into TeX.
 String _tex(dom.Element element) {
-  if (element.localName == 'script') return element.text.trim();
-  if (element.localName == 'img') return element.attributes['alt']!.trim();
+  switch (element.localName) {
+    case 'script':
+      return element.text.trim();
+    case 'img':
+      return _formulaPictureTex(element)!;
+    case 'math':
+      return texFromMathMl(element);
+    case 'mjx-container':
+      // MathJax 3 keeps MathML beside what it draws, for screen readers.
+      final math = element.querySelector('math');
+      return math == null ? element.text.trim() : texFromMathMl(math);
+  }
+  if (_mathJaxLabel(element) case final label?) return label;
   final annotation = element.querySelector('annotation[encoding="application/x-tex"]');
-  return (annotation?.text ?? element.text).trim();
+  if (annotation != null) return annotation.text.trim();
+  final math = element.querySelector('math');
+  return math == null ? element.text.trim() : texFromMathMl(math);
 }
 
 /// Substack stores an equation as JSON in data-attrs.

@@ -184,7 +184,11 @@ const _keptTags = {'html', 'body', 'main', 'article'};
 void _removeClutter(Element root) {
   for (final tag in _clutterTags) {
     for (final element in root.querySelectorAll(tag)) {
-      element.remove();
+      // MathJax 2 keeps each formula's TeX in a script, which the reader
+      // typesets.
+      final mathScript =
+          tag == 'script' && (element.attributes['type'] ?? '').startsWith('math/tex');
+      if (!mathScript) element.remove();
     }
   }
   final pageWords = _words(root);

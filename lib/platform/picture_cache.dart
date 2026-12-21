@@ -27,12 +27,64 @@ const cacheLimit = 500 * 1024 * 1024;
 const _abandoned = Duration(hours: 1);
 
 class PictureData {
-  const PictureData(this.bytes, {required this.svg});
+  PictureData(this.bytes, {required this.svg}) : seeThrough = svg || _hasAlpha(bytes);
 
   final Uint8List bytes;
 
   /// SVG is drawn by a different widget from every other format.
   final bool svg;
+
+  /// Whether parts of it may be see-through: an SVG, or a PNG, GIF or WebP
+  /// that says it has transparency. Such a picture was usually drawn for a
+  /// white page (a diagram, or a formula in black), and on a dark theme needs
+  /// a light ground under it to be seen.
+  final bool seeThrough;
+}
+
+/// Whether a PNG, GIF or WebP's header says it has transparency, read from
+/// the header alone, without decoding the picture.
+bool _hasAlpha(Uint8List bytes) {
+  bool startsWith(List<int> signature, [int at = 0]) =>
+      bytes.length >= at + signature.length &&
+      [for (var i = 0; i < signature.length; i++) bytes[at + i] == signature[i]]
+          .every((same) => same);
+  String ascii(int at, int length) =>
+      bytes.length >= at + length ? String.fromCharCodes(bytes.sublist(at, at + length)) : '';
+
+  if (startsWith(const [0x89, 0x50, 0x4E, 0x47])) {
+    // The color type: 4 is grey with alpha, 6 is color with alpha. Others
+    // may still have a transparent color, in a tRNS chunk before the data.
+    if (bytes.length > 25 && (bytes[25] == 4 || bytes[25] == 6)) return true;
+    var at = 8;
+    while (at + 8 <= bytes.length) {
+      final length = ByteData.sublistView(bytes, at, at + 4).getUint32(0);
+      final type = ascii(at + 4, 4);
+      if (type == 'tRNS') return true;
+      if (type == 'IDAT' || type == 'IEND') return false;
+      at += 12 + length;
+    }
+    return false;
+  }
+  if (ascii(0, 3) == 'GIF') {
+    // A graphic control extension with its transparency flag set, which
+    // comes before the first frame (so near the start).
+    final end = bytes.length < 65536 ? bytes.length : 65536;
+    for (var i = 0; i + 3 < end; i++) {
+      if (bytes[i] == 0x21 && bytes[i + 1] == 0xF9 && bytes[i + 2] == 0x04) {
+        if (bytes[i + 3] & 1 == 1) return true;
+      }
+    }
+    return false;
+  }
+  if (ascii(0, 4) == 'RIFF' && ascii(8, 4) == 'WEBP') {
+    final chunk = ascii(12, 4);
+    if (chunk == 'VP8X') return bytes.length > 20 && bytes[20] & 0x10 != 0;
+    if (chunk == 'VP8L') {
+      return bytes.length > 24 &&
+          ByteData.sublistView(bytes, 21, 25).getUint32(0, Endian.little) & (1 << 28) != 0;
+    }
+  }
+  return false;
 }
 
 class PictureError implements Exception {
