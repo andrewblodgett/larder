@@ -222,8 +222,11 @@ class FootnoteRef extends Inline {
 }
 
 class MathInline extends Inline {
-  const MathInline(this.tex, {this.display = false});
+  const MathInline(this.tex, {this.display = false, this.link});
   final String tex;
+
+  /// The link it is part of, if any ("about 1.307ⁿ" linking elsewhere).
+  final Link? link;
 
   /// Written to be set on its own line (\[ … \] or $$ … $$). Alone in a
   /// paragraph it becomes a [MathBlock]; among words it is set inline.

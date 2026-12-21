@@ -596,7 +596,7 @@ class _Converter {
         return [onlyRef];
       }
     }
-    if (_isMath(element)) return [MathInline(_tex(element))];
+    if (_isMath(element)) return [MathInline(_tex(element), link: link)];
     if (tag == 'img') {
       final picture = _picture(element, null);
       return picture == null ? const [] : [PictureInline(picture, link: link)];
@@ -734,9 +734,16 @@ bool _isMath(dom.Element element) {
   final tag = element.localName;
   if (tag == 'math') return true;
   if (tag == 'script') return (element.attributes['type'] ?? '').startsWith('math/tex');
+  if (tag == 'img') return _isFormulaPicture(element);
   final classes = element.classes;
   return classes.contains('katex') || classes.contains('katex-display');
 }
+
+/// WordPress.com's picture of a `$latex …$` formula, drawn on its server,
+/// with the TeX as its description. Typeset here instead, it takes the post's
+/// size and color, where the picture is dark on any background.
+bool _isFormulaPicture(dom.Element img) =>
+    img.classes.contains('latex') && (img.attributes['alt'] ?? '').trim().isNotEmpty;
 
 bool _isDisplayMath(dom.Element element) {
   if (element.localName == 'script') {
@@ -746,11 +753,13 @@ bool _isDisplayMath(dom.Element element) {
   return element.classes.contains('katex-display');
 }
 
-/// The TeX source of a math element: a MathJax script's text, or the
+/// The TeX source of a math element: a MathJax script's text, a formula
+/// picture's description (see [_isFormulaPicture]), or the
 /// annotation KaTeX and MathML keep it in. MathML without TeX falls back to its
 /// text, which is at least readable.
 String _tex(dom.Element element) {
   if (element.localName == 'script') return element.text.trim();
+  if (element.localName == 'img') return element.attributes['alt']!.trim();
   final annotation = element.querySelector('annotation[encoding="application/x-tex"]');
   return (annotation?.text ?? element.text).trim();
 }
@@ -768,9 +777,18 @@ String? _substackTex(dom.Element element) {
   return null;
 }
 
-/// TeX left in the text for a script to typeset in the browser: \( … \) and
-/// $$ … $$ / \[ … \]. A lone $ is not taken as math: it is far more often money.
-final _mathDelimiters = RegExp(r'\\\((.+?)\\\)|\\\[(.+?)\\\]|\$\$(.+?)\$\$', dotAll: true);
+/// TeX left in the text for a script to typeset in the browser: \( … \)
+/// (group 1); $$ … $$ and \[ … \] (2 and 3), set on their own line; and
+/// WordPress's `$latex …$` shortcode (4). A lone $ is not taken as math: it is
+/// far more often money.
+final _mathDelimiters = RegExp(
+  r'\\\((.+?)\\\)|\\\[(.+?)\\\]|\$\$(.+?)\$\$|\$latex\s+([^$]+?)\$',
+  dotAll: true,
+);
+
+/// The options WordPress lets a `$latex` shortcode end with, for its picture
+/// of the formula (size and colors): "&s=2&bg=ffffff". They are not TeX.
+final _shortcodeOptions = RegExp(r'(&(amp;)?(s|bg|fg)=[^&]*)+$');
 
 List<Inline> _splitMath(List<Inline> inlines) {
   final out = <Inline>[];
@@ -786,10 +804,13 @@ List<Inline> _splitMath(List<Inline> inlines) {
           TextRun(inline.text.substring(at, match.start), marks: inline.marks, link: inline.link),
         );
       }
-      if (match[1] != null) {
-        out.add(MathInline(match[1]!.trim()));
+      final link = inline.link;
+      if (match[1] case final tex?) {
+        out.add(MathInline(tex.trim(), link: link));
+      } else if (match[4] case final shortcode?) {
+        out.add(MathInline(shortcode.replaceFirst(_shortcodeOptions, '').trim(), link: link));
       } else {
-        out.add(MathInline((match[2] ?? match[3])!.trim(), display: true));
+        out.add(MathInline((match[2] ?? match[3])!.trim(), display: true, link: link));
       }
       at = match.end;
     }

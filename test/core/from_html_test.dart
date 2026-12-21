@@ -382,6 +382,63 @@ void main() {
       expect(chooseFromSrcset(candidates, 4000), 'l.png');
     });
   });
+
+  group('math written into the text', () {
+    String shown(String html) =>
+        textOf(documentFromHtml(html, Uri.parse('https://blog.example/post')).blocks);
+
+    test("WordPress's \$latex shortcode, with its image options dropped", () {
+      expect(
+        shown(r'<p>something like $latex 2^{\sqrt{n}}$, which is called subexponential.</p>'),
+        r'something like [math 2^{\sqrt{n}}], which is called subexponential.',
+      );
+      expect(shown(r'<p>Take $latex x^2&amp;s=2&amp;bg=ffffff$ now.</p>'), 'Take [math x^2] now.');
+    });
+
+    test("WordPress.com's picture of a formula becomes the formula", () {
+      expect(
+        shown(
+          '<p>about <img class="latex" alt="1.307^n" '
+          'src="https://s0.wp.com/latex.php?latex=1.307%5En&amp;bg=ffffff"> steps</p>',
+        ),
+        'about [math 1.307^n] steps',
+      );
+    });
+
+    test('a formula inside a link keeps the link', () {
+      final paragraph =
+          documentFromHtml(
+                '<p><a href="https://elsewhere.example/">about <img class="latex" alt="1.307^n" '
+                r'src="x.png"></a> and <a href="https://two.example/">\\(n^2\\)</a></p>',
+                Uri.parse('https://blog.example/post'),
+              ).blocks.single
+              as Paragraph;
+      expect(
+        [for (final math in paragraph.inlines.whereType<MathInline>()) '${math.link?.url}'],
+        ['https://elsewhere.example/', 'https://two.example/'],
+      );
+    });
+
+    test('MathJax inline and display delimiters', () {
+      expect(shown(r'<p>where \(a + b\) holds</p>'), 'where [math a + b] holds');
+      final display = documentFromHtml(
+        r'<p>$$\sum_{i=1}^n i$$</p><p>\[ e^{i\pi} = -1 \]</p>',
+        Uri.parse('https://blog.example/post'),
+      );
+      expect(
+        [for (final block in display.blocks) (block as MathBlock).tex],
+        [r'\sum_{i=1}^n i', r'e^{i\pi} = -1'],
+      );
+    });
+
+    test('money and code are left alone', () {
+      expect(shown(r'<p>It cost $5 then, and $10 now.</p>'), r'It cost $5 then, and $10 now.');
+      expect(
+        shown(r'<p>Run <code>echo $latex x$</code> to see.</p>'),
+        r'Run echo $latex x$ to see.',
+      );
+    });
+  });
 }
 
 /// The anchors of every link that points inside the post.

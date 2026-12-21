@@ -64,6 +64,34 @@ class _RichInlinesState extends State<RichInlines> {
     );
   }
 
+  /// A formula that is part of a link: colored and underlined like the
+  /// link's words, and followed on a click.
+  Widget _linkedMath(String tex, Link link, ReaderScope scope, Look look) {
+    final accented = look.colors.accent != look.colors.ink;
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => scope.onHoverLink(link.url),
+      onExit: (_) => scope.onHoverLink(null),
+      child: ClickDetector(
+        onTap: () => scope.onLink(link),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            border: Border(
+              bottom: BorderSide(
+                color: accented ? look.colors.accent.withValues(alpha: 0.6) : look.colors.faint,
+              ),
+            ),
+          ),
+          child: MathText(
+            tex,
+            style: accented ? widget.style.copyWith(color: look.colors.accent) : widget.style,
+            display: false,
+          ),
+        ),
+      ),
+    );
+  }
+
   InlineSpan _span(Inline inline, ReaderScope scope, Look look) => switch (inline) {
     TextRun() => _text(inline, scope, look),
     FootnoteRef() => WidgetSpan(
@@ -71,9 +99,11 @@ class _RichInlinesState extends State<RichInlines> {
       baseline: TextBaseline.alphabetic,
       child: FootnoteMark(ref: inline, style: widget.style),
     ),
-    MathInline(:final tex) => WidgetSpan(
+    MathInline(:final tex, :final link) => WidgetSpan(
       alignment: PlaceholderAlignment.middle,
-      child: MathText(tex, style: widget.style, display: false),
+      child: link == null
+          ? MathText(tex, style: widget.style, display: false)
+          : _linkedMath(tex, link, scope, look),
     ),
     PictureInline(:final picture, :final link) => WidgetSpan(
       alignment: PlaceholderAlignment.middle,
