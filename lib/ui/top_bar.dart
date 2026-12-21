@@ -8,6 +8,8 @@
 /// double-click them to maximize. Nothing page-specific ever goes here.
 library;
 
+import 'dart:math' as math;
+
 import 'package:flutter/widgets.dart';
 
 import '../platform/window.dart';
@@ -238,7 +240,8 @@ class _PostTab extends StatelessWidget {
 }
 
 /// Minimize, maximize and close, drawn as COSMIC's own apps draw them: small
-/// glyphs in the accent color, each in a circle that shows on hover.
+/// glyphs in the accent color, each in a highlight that shows on hover, as
+/// round as COSMIC's roundness setting makes it.
 class _WindowButtons extends StatelessWidget {
   const _WindowButtons({required this.window, required this.onClose});
 
@@ -285,7 +288,9 @@ class _WindowButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final accent = Look.of(context).colors.accent;
+    final look = Look.of(context);
+    final accent = look.colors.accent;
+    final radius = math.min(look.buttonRadius ?? _circle / 2, _circle / 2);
     return Clickable(
       onTap: onTap,
       tooltip: tooltip,
@@ -293,7 +298,7 @@ class _WindowButton extends StatelessWidget {
         width: _circle,
         height: _circle,
         decoration: BoxDecoration(
-          shape: BoxShape.circle,
+          borderRadius: BorderRadius.circular(radius),
           color: hovered || focused ? accent.withValues(alpha: 0.16) : null,
         ),
         alignment: Alignment.center,

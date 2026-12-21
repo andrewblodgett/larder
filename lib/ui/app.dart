@@ -33,13 +33,15 @@ class LarderApp extends StatelessWidget {
     color: const Color(0xFF000000),
     debugShowCheckedModeBanner: false,
     builder: (context, _) => ListenableBuilder(
-      // The window for frosted glass, the app for settings.
-      listenable: Listenable.merge([app.window, app]),
+      // The window for frosted glass, the app for settings, the desktop for
+      // its theme.
+      listenable: Listenable.merge([app.window, app, app.desktop]),
       builder: (context, _) {
         final look = Look(
           app.appearance,
           frosted: app.window.frosted,
-          desktopDark: MediaQuery.platformBrightnessOf(context) == Brightness.dark,
+          desktop: app.desktop.theme,
+          platformDark: MediaQuery.platformBrightnessOf(context) == Brightness.dark,
         );
         return LookScope(
           look: look,

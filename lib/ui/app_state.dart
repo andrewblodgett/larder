@@ -13,6 +13,7 @@ import '../core/appearance.dart';
 import '../core/larder_link.dart';
 import '../core/settings.dart';
 import '../core/store.dart';
+import '../platform/desktop_theme.dart';
 import '../platform/picture_cache.dart';
 import '../platform/single_instance.dart';
 import '../platform/whole_file.dart';
@@ -53,7 +54,9 @@ class AppState extends ChangeNotifier {
     this.settingsFile,
     this.sessionFile,
     this.instance,
-  }) : _settings = settings {
+    DesktopThemeWatcher? desktop,
+  }) : _settings = settings,
+       desktop = desktop ?? DesktopThemeWatcher.none() {
     library
       ..checkEvery = settings.checkEvery
       ..homeReach = settings.lists.homeReach;
@@ -62,6 +65,10 @@ class AppState extends ChangeNotifier {
   final Library library;
   final AppWindow window;
   final PictureCache pictures;
+
+  /// The COSMIC desktop's theme, which the look and the window's corners
+  /// follow.
+  final DesktopThemeWatcher desktop;
 
   /// What the settings page changes.
   Settings get settings => _settings;
@@ -145,8 +152,19 @@ class AppState extends ChangeNotifier {
   Future<void> start() async {
     await window.connect();
     await window.setFrost(appearance.frost);
+    desktop
+      ..addListener(_roundCornersLikeDesktop)
+      ..watch();
+    await _roundCornersLikeDesktop();
     library.startRefreshing();
     unawaited(pictures.prune());
+  }
+
+  /// Rounds the window's corners as COSMIC rounds its apps' windows, when it
+  /// says how.
+  Future<void> _roundCornersLikeDesktop() async {
+    final radii = desktop.theme.cornerRadii;
+    if (radii != null) await window.setCornerRadius(radii.window);
   }
 
   /// Shows a page in place of a blog's page or a tab (which stays open).

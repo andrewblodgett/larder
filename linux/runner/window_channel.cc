@@ -5,9 +5,10 @@
 #include "frost.h"
 
 // Rounded corners, in logical pixels, when the window floats (not maximized,
-// tiled or full screen) on a compositing desktop. Dart draws them; the blur
-// region leaves them out.
-static const int kCornerRadius = 10;
+// tiled or full screen) on a compositing desktop, until Dart says how round
+// the desktop draws them (setCornerRadius). Dart draws them; the blur region
+// leaves them out.
+static const int kDefaultCornerRadius = 10;
 
 // How long the app gets to save after the user closes the window from outside.
 static const guint kCloseGraceSeconds = 10;
@@ -20,6 +21,7 @@ typedef struct {
   FlMethodChannel* channel;
   Frost* frost;  // nullptr when the compositor cannot blur
   gboolean frost_enabled;
+  int corner_radius;  // while floating
   GdkWindowState state;
   int width, height;
   GdkEvent* last_press;  // the pointer press a move or resize starts from
@@ -36,7 +38,7 @@ static const GdkWindowState kEdgeToEdge = (GdkWindowState)(
 static int corner_radius(WindowChannel* self) {
   GdkScreen* screen = gtk_window_get_screen(self->window);
   if (!gdk_screen_is_composited(screen) || (self->state & kEdgeToEdge)) return 0;
-  return kCornerRadius;
+  return self->corner_radius;
 }
 
 static FlValue* state_value(WindowChannel* self) {
@@ -210,6 +212,18 @@ static FlMethodResponse* handle(WindowChannel* self, const gchar* method, FlValu
     update_frost(self);
     return FL_METHOD_RESPONSE(fl_method_success_response_new(
         fl_value_new_bool(self->frost != nullptr && self->frost_enabled)));
+  } else if (strcmp(method, "setCornerRadius") == 0) {
+    if (args == nullptr || fl_value_get_type(args) != FL_VALUE_TYPE_FLOAT) {
+      return FL_METHOD_RESPONSE(fl_method_error_response_new(
+          "bad-radius", "setCornerRadius needs a number", nullptr));
+    }
+    int radius = static_cast<int>(fl_value_get_float(args) + 0.5);
+    if (radius < 0) radius = 0;
+    if (radius != self->corner_radius) {
+      self->corner_radius = radius;
+      update_frost(self);
+      send_state(self);
+    }
   } else if (strcmp(method, "state") == 0) {
     return FL_METHOD_RESPONSE(fl_method_success_response_new(state_value(self)));
   } else if (strcmp(method, "close") == 0) {
@@ -266,6 +280,7 @@ void window_channel_attach(GtkWindow* window, FlView* view) {
   self->window = window;
   self->view = view;
   self->frost = frost_new(window);
+  self->corner_radius = kDefaultCornerRadius;
 
   FlBinaryMessenger* messenger = fl_engine_get_binary_messenger(fl_view_get_engine(view));
   g_autoptr(FlStandardMethodCodec) codec = fl_standard_method_codec_new();

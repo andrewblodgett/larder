@@ -8,6 +8,7 @@
 //   minimize, toggleMaximize, toggleFullscreen
 //   present                        bring the window forward (a link arrived)
 //   openUri(uri) -> bool           open in the desktop's app for it, focused
+//   setCornerRadius(double)        how round the corners are while floating
 //   setFrost(bool) -> bool         blur the background; answers whether it is on
 //   state -> map                   the current state (also sent on every change)
 //   close                          really close (the app has saved)

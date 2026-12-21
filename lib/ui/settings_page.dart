@@ -91,6 +91,7 @@ class _SettingsPageState extends State<SettingsPage> {
     final lists = settings.lists;
     final behaviour = settings.behaviour;
     final folder = _app.dataFolder;
+    final desktopAccent = _app.desktop.theme.accent;
     List<(String, String)> themesWhere(bool Function(Theme) keep) => [
       for (final theme in themes.values)
         if (keep(theme)) (theme.name, theme.label),
@@ -114,7 +115,9 @@ class _SettingsPageState extends State<SettingsPage> {
             options: onOff,
             chosen: appearance.followDesktop,
             onChoose: (follow) => _look((a) => a.copyWith(followDesktop: follow)),
-            note: 'A light theme while your desktop is light, a dark one while it is dark.',
+            note:
+                'A light theme while your desktop is light, a dark one while it is dark. '
+                'On COSMIC, this follows its own dark mode setting.',
           ),
           if (appearance.followDesktop) ...[
             _Choice<String>(
@@ -138,11 +141,19 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
           _Choice<String>(
             label: 'Accent',
-            options: [for (final MapEntry(:key, :value) in accents.entries) (key, value.$1)],
+            options: [
+              for (final MapEntry(:key, :value) in accents.entries)
+                // COSMIC's, only where there is a COSMIC accent to take.
+                if (key != 'desktop' || desktopAccent != null || appearance.accent == key)
+                  (key, value.$1),
+            ],
             chosen: appearance.accent,
             onChoose: (accent) => _look((a) => a.copyWith(accent: accent)),
-            styleOf: (accent) =>
-                TextStyle(color: Color(0xFF000000 | accentOn(themes[look.colors.name]!, accent))),
+            styleOf: (accent) => TextStyle(
+              color: Color(
+                0xFF000000 | accentOn(themes[look.colors.name]!, accent, desktop: desktopAccent),
+              ),
+            ),
             note: 'For links, the page showing and the choices made here.',
           ),
           _Choice<bool>(

@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart';
 
 import 'core/settings.dart';
 import 'core/store.dart';
+import 'platform/desktop_theme.dart';
 import 'platform/picture_cache.dart';
 import 'platform/places.dart';
 import 'platform/single_instance.dart';
@@ -34,6 +35,7 @@ Future<void> main(List<String> arguments) async {
     library: Library(store, modelFolder: modelFolder()),
     window: AppWindow(),
     pictures: PictureCache.standard(),
+    desktop: DesktopThemeWatcher.standard(),
     instance: instance,
     settings: switch (readTextOrNull(settingsFile)) {
       final String text => Settings.fromJsonText(text),

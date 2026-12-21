@@ -90,6 +90,10 @@ class AppWindow extends ChangeNotifier {
     }
   }
 
+  /// Rounds the window's corners by [radius] while it floats (they are
+  /// square when maximized, tiled or full screen).
+  Future<void> setCornerRadius(double radius) => _call('setCornerRadius', radius);
+
   /// Ask for frosted glass, and learn whether it is on.
   Future<void> setFrost(bool enabled) async {
     final on = await _call('setFrost', enabled) == true;

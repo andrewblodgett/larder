@@ -143,6 +143,11 @@ open in Larder, and everything else opens in your browser.
 On a desktop that can blur what is behind a window, such as COSMIC, the
 background is frosted glass.
 
+On COSMIC, Larder also follows COSMIC's theme as you change it: its dark mode
+(with "Follow the desktop" on), its accent color (pick "COSMIC" as the
+accent), and its roundness, for the window's corners and the hover highlight
+of the minimize, maximize and close buttons.
+
 ## Developing
 
 You need [Flutter](https://docs.flutter.dev/get-started/install/linux) 3.50 and,

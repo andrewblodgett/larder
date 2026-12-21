@@ -7,9 +7,10 @@ import 'dart:ui';
 import '../core/themes.dart' as core;
 
 class ThemeColors {
-  ThemeColors(core.Theme theme, {String accent = core.defaultAccent})
+  /// [desktopAccent] is the desktop's accent color, for the 'desktop' accent.
+  ThemeColors(core.Theme theme, {String accent = core.defaultAccent, int? desktopAccent})
     : name = theme.name,
-      accent = _opaque(core.accentOn(theme, accent)),
+      accent = _opaque(core.accentOn(theme, accent, desktop: desktopAccent)),
       ground = _opaque(theme.ground),
       ink = _opaque(theme.ink),
       detail = _opaque(theme.detail),
@@ -20,8 +21,15 @@ class ThemeColors {
       shades = [for (final shade in core.sequentialScale(theme)) _opaque(shade)],
       isDark = theme.isDark;
 
-  factory ThemeColors.named(String name, {String accent = core.defaultAccent}) =>
-      ThemeColors(core.themes[name] ?? core.themes[core.defaultTheme]!, accent: accent);
+  factory ThemeColors.named(
+    String name, {
+    String accent = core.defaultAccent,
+    int? desktopAccent,
+  }) => ThemeColors(
+    core.themes[name] ?? core.themes[core.defaultTheme]!,
+    accent: accent,
+    desktopAccent: desktopAccent,
+  );
 
   final String name;
 

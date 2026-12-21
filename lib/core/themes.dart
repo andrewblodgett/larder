@@ -150,9 +150,11 @@ const defaultTheme = 'black';
 
 /// Accent colors: the color of links, the page showing and the choices made.
 /// Each is a hue; [accentOn] darkens or lightens it for a theme until it
-/// reads as well as the theme's faint text. 'ink' is no accent at all.
+/// reads as well as the theme's faint text. 'ink' is no accent at all, and
+/// 'desktop' is the desktop's own accent (COSMIC's), whatever it is.
 const accents = {
   'ink': ('None', 0),
+  'desktop': ('COSMIC', 0),
   'blue': ('Blue', 0x4A8FE0),
   'teal': ('Teal', 0x2BA39A),
   'green': ('Green', 0x5DA34A),
@@ -165,9 +167,10 @@ const defaultAccent = 'ink';
 
 /// The accent [name] as it is drawn on [theme]: its hue moved toward the
 /// theme's ink, in small steps, until it has the contrast [minimumContrast]
-/// asks of faint text.
-int accentOn(Theme theme, String name) {
-  final hue = accents[name]?.$2;
+/// asks of faint text. [desktop] is the desktop's accent, for 'desktop'
+/// (ink while it is unknown).
+int accentOn(Theme theme, String name, {int? desktop}) {
+  final hue = name == 'desktop' ? desktop : accents[name]?.$2;
   if (hue == null || name == 'ink') return theme.ink;
   final needed = minimumContrast['faint']!;
   for (var step = 0; step <= 20; step++) {

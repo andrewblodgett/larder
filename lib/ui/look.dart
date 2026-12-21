@@ -5,21 +5,35 @@ library;
 import 'package:flutter/widgets.dart';
 
 import '../core/appearance.dart';
+import '../core/cosmic_theme.dart';
 import 'themes.dart';
 import 'typography.dart';
 
 class Look {
-  /// [desktopDark] is whether the desktop is set to dark, for an appearance
-  /// that follows it.
-  factory Look(Appearance appearance, {bool frosted = false, bool desktopDark = true}) {
+  /// [desktop] is what COSMIC says of its theme, where it says it. Whether
+  /// the desktop is dark falls back to [platformDark] (what GTK says), for an
+  /// appearance that follows the desktop.
+  factory Look(
+    Appearance appearance, {
+    bool frosted = false,
+    DesktopTheme desktop = DesktopTheme.unknown,
+    bool platformDark = true,
+  }) {
     final colors = ThemeColors.named(
-      appearance.themeFor(dark: desktopDark),
+      appearance.themeFor(dark: desktop.dark ?? platformDark),
       accent: appearance.accent,
+      desktopAccent: desktop.accent,
     );
-    return Look._(appearance, colors, TypeScale(appearance, colors), frosted: frosted);
+    return Look._(
+      appearance,
+      colors,
+      TypeScale(appearance, colors),
+      frosted: frosted,
+      buttonRadius: desktop.cornerRadii?.button,
+    );
   }
 
-  Look._(this.appearance, this.colors, this.type, {required this.frosted});
+  Look._(this.appearance, this.colors, this.type, {required this.frosted, this.buttonRadius});
 
   final Appearance appearance;
   final ThemeColors colors;
@@ -27,6 +41,10 @@ class Look {
 
   /// Whether the compositor is blurring the desktop behind the window.
   final bool frosted;
+
+  /// How round the hover highlight of the window's buttons is, as COSMIC's
+  /// apps draw theirs; null for a circle.
+  final double? buttonRadius;
 
   /// The window's background: the theme's ground, see-through when frosted.
   Color get background =>
@@ -45,5 +63,7 @@ class LookScope extends InheritedWidget {
   bool updateShouldNotify(LookScope oldWidget) =>
       look.appearance != oldWidget.look.appearance ||
       look.frosted != oldWidget.look.frosted ||
-      look.colors.name != oldWidget.look.colors.name;
+      look.colors.name != oldWidget.look.colors.name ||
+      look.colors.accent != oldWidget.look.colors.accent ||
+      look.buttonRadius != oldWidget.look.buttonRadius;
 }
