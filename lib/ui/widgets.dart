@@ -8,6 +8,51 @@ import 'package:flutter/widgets.dart';
 
 import 'look.dart';
 
+/// A click that counts even if the mouse moves a little while the button is
+/// down, as a browser's links do.
+///
+/// A plain tap loses to anything else that wants the press: in a post, text
+/// selection, which takes over once the mouse moves 2 pixels, so a link
+/// clicked with a slight wobble did nothing. This claims a mouse press at
+/// once instead, and still lets go if the mouse moves too far (about 18
+/// pixels: then it was a drag). A touch press is not claimed, so a drag that
+/// starts on a link still scrolls on a touchscreen.
+class ClickRecognizer extends TapGestureRecognizer {
+  ClickRecognizer({super.debugOwner});
+
+  @override
+  void addAllowedPointer(PointerDownEvent event) {
+    super.addAllowedPointer(event);
+    if (event.kind == PointerDeviceKind.mouse) {
+      resolvePointer(event.pointer, GestureDisposition.accepted);
+    }
+  }
+}
+
+/// [child], running [onTap] on a click (see [ClickRecognizer]), and
+/// [onMiddleClick] on a click of the middle button.
+class ClickDetector extends StatelessWidget {
+  const ClickDetector({super.key, required this.onTap, this.onMiddleClick, required this.child});
+
+  final VoidCallback? onTap;
+  final VoidCallback? onMiddleClick;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => RawGestureDetector(
+    behavior: HitTestBehavior.opaque,
+    gestures: {
+      ClickRecognizer: GestureRecognizerFactoryWithHandlers<ClickRecognizer>(
+        () => ClickRecognizer(debugOwner: this),
+        (recognizer) => recognizer
+          ..onTap = onTap
+          ..onTertiaryTapUp = onMiddleClick == null ? null : (_) => onMiddleClick!(),
+      ),
+    },
+    child: child,
+  );
+}
+
 /// Gives [builder] whether the pointer is over it or it has keyboard focus,
 /// and runs [onTap] on a click, Enter or Space.
 class Clickable extends StatefulWidget {
@@ -45,10 +90,9 @@ class _ClickableState extends State<Clickable> {
       actions: {
         ActivateIntent: CallbackAction<ActivateIntent>(onInvoke: (_) => widget.onTap?.call()),
       },
-      child: GestureDetector(
+      child: ClickDetector(
         onTap: widget.onTap,
-        onTertiaryTapUp: widget.onMiddleClick == null ? null : (_) => widget.onMiddleClick!(),
-        behavior: HitTestBehavior.opaque,
+        onMiddleClick: widget.onMiddleClick,
         child: widget.builder(context, _hovered && enabled, _focused),
       ),
     );

@@ -2,19 +2,22 @@
 /// of rich text.
 library;
 
-import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_math_fork/flutter_math.dart';
 
 import '../../core/document.dart';
 import '../look.dart';
+import '../widgets.dart';
 import 'picture.dart';
 import 'scope.dart';
 
 /// A paragraph (or heading, caption, cell) of [inlines] in [style].
 ///
 /// Stateful because each link needs a gesture recognizer, which must be
-/// disposed when the paragraph goes.
+/// disposed when the paragraph goes. They are kept across rebuilds, only told
+/// where to go: the reader rebuilds whenever it changes (a hovered link, a
+/// footnote opening), and a recognizer replaced while its link is being
+/// clicked drops the click.
 class RichInlines extends StatefulWidget {
   const RichInlines(this.inlines, {super.key, required this.style, this.textAlign});
 
@@ -27,24 +30,29 @@ class RichInlines extends StatefulWidget {
 }
 
 class _RichInlinesState extends State<RichInlines> {
-  final _recognizers = <TapGestureRecognizer>[];
+  /// One for each link, in order, made the first time it is needed.
+  final _recognizers = <ClickRecognizer>[];
+
+  /// How many of [_recognizers] this build has handed out so far.
+  var _used = 0;
 
   @override
   void dispose() {
-    _disposeRecognizers();
-    super.dispose();
-  }
-
-  void _disposeRecognizers() {
     for (final recognizer in _recognizers) {
       recognizer.dispose();
     }
-    _recognizers.clear();
+    super.dispose();
+  }
+
+  /// The next link's recognizer, set to follow [link].
+  ClickRecognizer _recognizerFor(Link link, ReaderScope scope) {
+    if (_used == _recognizers.length) _recognizers.add(ClickRecognizer());
+    return _recognizers[_used++]..onTap = () => scope.onLink(link);
   }
 
   @override
   Widget build(BuildContext context) {
-    _disposeRecognizers();
+    _used = 0;
     final scope = ReaderScope.of(context);
     final look = Look.of(context);
     return Text.rich(
@@ -119,13 +127,12 @@ class _RichInlinesState extends State<RichInlines> {
                 cursor: SystemMouseCursors.click,
                 onEnter: (_) => scope.onHoverLink(link.url),
                 onExit: (_) => scope.onHoverLink(null),
-                child: GestureDetector(onTap: () => scope.onLink(link), child: raised),
+                child: ClickDetector(onTap: () => scope.onLink(link), child: raised),
               ),
       );
     }
     if (link == null) return TextSpan(text: run.text, style: style);
-    final recognizer = TapGestureRecognizer()..onTap = () => scope.onLink(link);
-    _recognizers.add(recognizer);
+    final recognizer = _recognizerFor(link, scope);
     return TextSpan(
       text: run.text,
       style: style,
