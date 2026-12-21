@@ -1,8 +1,10 @@
 /// The Subscriptions part of Settings: every blog you follow, where you can
-/// rename one, set its level, unsubscribe from one or several, and bring
+/// rename one, set its level, have a feed of links show the articles they
+/// link to, unsubscribe from one or several, and bring
 /// feeds in from or out to an OPML file (what other feed readers trade in).
 library;
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:file_selector/file_selector.dart';
@@ -278,6 +280,26 @@ class _BlogRowState extends State<_BlogRow> {
                       confirm: 'Click again to unsubscribe',
                       style: small,
                       onConfirmed: () => widget.app.unsubscribe(_blog.id),
+                    ),
+                  ],
+                ),
+                // For feeds of links to other sites' articles, like Hacker
+                // News's (see Blog.fetchLinks).
+                Wrap(
+                  spacing: 10,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text('Posts show', style: small),
+                    Choices<bool>(
+                      options: const [
+                        (false, "the feed's text"),
+                        (true, 'the article each links to'),
+                      ],
+                      chosen: _blog.fetchLinks,
+                      onChoose: (fetch) =>
+                          unawaited(widget.app.library.setFetchLinks(_blog.id, fetch)),
+                      // As the level's choice is set, beside it.
+                      style: look.type.small,
                     ),
                   ],
                 ),

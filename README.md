@@ -36,8 +36,8 @@ signed in): such posts are marked "paywalled" in lists, and end with a note and
 a link to the site.
 
 Some feeds are only links to other people's articles, such as Hacker News's
-(`https://hnrss.org/newest?points=300`). On such a blog's page, set "Posts
-show" to "the article each links to": each post then shows the article from the
+(`https://hnrss.org/newest?points=300`). In Settings, under Subscriptions, set
+that blog's "Posts show" to "the article each links to": each post then shows the article from the
 page it links to, with what the feed said (on Hacker News, the points and a
 link to the comments) after it. Links to PDFs, videos and other pages without
 an article stay links.
