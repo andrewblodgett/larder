@@ -35,6 +35,13 @@ one. What a paywall hides cannot be fetched (the site cuts it off for anyone not
 signed in): such posts are marked "paywalled" in lists, and end with a note and
 a link to the site.
 
+Some feeds are only links to other people's articles, such as Hacker News's
+(`https://hnrss.org/newest?points=300`). On such a blog's page, set "Posts
+show" to "the article each links to": each post then shows the article from the
+page it links to, with what the feed said (on Hacker News, the points and a
+link to the comments) after it. Links to PDFs, videos and other pages without
+an article stay links.
+
 Home is one list of the posts you have not read from the last two months, the
 ones Larder expects you to like most first, fading with a post's age. Until it
 has enough of your reading to go on, the newest come first. No more than two in

@@ -36,7 +36,7 @@ void main() {
     expect(accentOn(theme, 'desktop'), theme.ink);
   });
 
-  test("any desktop accent, however dark or pale, is made readable", () {
+  test('any desktop accent, however dark or pale, is made readable', () {
     for (final theme in themes.values) {
       for (final desktop in [0x000000, 0xFFFFFF, 0x0000FF, 0xFFFF00]) {
         expect(

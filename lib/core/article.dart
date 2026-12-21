@@ -1,5 +1,6 @@
 /// The whole of a post, from its page, for feeds that send only the start of
-/// each post ("Continue reading…").
+/// each post ("Continue reading…"); and, for feeds of links to other sites'
+/// articles (such as Hacker News's), the article each item links to.
 ///
 /// [looksCutOff] decides which posts to fetch, [extractArticle] finds the
 /// article in the fetched page. Finding it is a heuristic, in the spirit of
@@ -86,6 +87,35 @@ Article extractArticle(String page, Uri pageUrl, {required String feedHtml, Stri
   }
   return noMore;
 }
+
+/// The fewest words a linked page's article must have to be shown in place
+/// of a link: less is a video's caption, a tweet or a landing page.
+const linkedArticleWords = 120;
+
+/// The article on the page a link feed's item points to (a feed like Hacker
+/// News's, of links to other people's articles), at [pageUrl], or no text.
+/// Unlike [extractArticle] it does not need to continue the feed's text: the
+/// feed has only the link.
+Article extractLinkedArticle(String page, Uri pageUrl, {String title = ''}) {
+  final document = html.parse(page);
+  final paywalled = _paywalled(document);
+  final noMore = Article(paywalled ? ArticleOutcome.paywalled : ArticleOutcome.nothingMore);
+  final body = document.body;
+  if (body == null) return noMore;
+  _removeClutter(body);
+  final found = _articleElement(body);
+  if (found == null) return noMore;
+  _dropRepeatedTitle(found, title);
+  _absolutize(found, pageUrl);
+  if (_words(found) < linkedArticleWords) return noMore;
+  return Article(paywalled ? ArticleOutcome.paywalled : ArticleOutcome.whole, found.innerHtml);
+}
+
+/// What the reader shows for an item of a link feed whose article was found:
+/// the article, then, after a rule, what the feed itself said (on Hacker
+/// News, the points and a link to the comments).
+String linkedPostHtml(String article, String feedHtml) =>
+    feedHtml.trim().isEmpty ? article : '$article\n<hr>\n$feedHtml';
 
 // --- paywalls ---
 

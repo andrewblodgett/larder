@@ -450,6 +450,7 @@ void main() {
       ..execute('ALTER TABLE posts DROP COLUMN embedded_with')
       ..execute('ALTER TABLE posts DROP COLUMN article')
       ..execute('ALTER TABLE feeds DROP COLUMN name')
+      ..execute('ALTER TABLE feeds DROP COLUMN fetch_links')
       ..execute("DELETE FROM events WHERE kind = 'read'")
       ..userVersion = 1;
     raw.close();

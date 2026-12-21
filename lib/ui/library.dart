@@ -27,6 +27,7 @@ import '../core/refresh.dart';
 import '../core/search.dart';
 import '../core/settings.dart';
 import '../core/store.dart';
+import '../core/text.dart';
 import '../core/value.dart';
 
 /// How long a post you stopped partway through stays on Continue.
@@ -44,6 +45,14 @@ const articlesAtOnce = 3;
 bool _sameSite(Uri page, List<Uri> blog) {
   String bare(String host) => host.startsWith('www.') ? host.substring(4) : host;
   return blog.any((address) => bare(address.host) == bare(page.host));
+}
+
+/// Whether [page] is a web page, as its server says (or, saying nothing,
+/// as it starts), rather than a PDF, a picture or a download.
+bool _looksLikeHtml(FetchResult page) {
+  final type = page.contentType;
+  if (type != null) return type.contains('html');
+  return page.body.trimLeft().startsWith('<');
 }
 
 /// The shortest search worth embedding: one or two letters mean nothing yet.
@@ -299,6 +308,7 @@ class Library extends ChangeNotifier {
   }
 
   Future<bool> _tryPage(PageLookup lookup) async {
+    if (lookup.fetchLinks) return _tryLinkedPage(lookup);
     final feedHtml = lookup.feedHtml;
     if (!await Isolate.run(() => looksCutOff(feedHtml))) {
       if (!_disposed) store.saveArticle(lookup.postId, ArticleState.feed);
@@ -332,6 +342,52 @@ class Library extends ChangeNotifier {
     };
     store.saveArticle(lookup.postId, state, html: article.html);
     return article.html != null || state == ArticleState.paywalled;
+  }
+
+  /// [_tryPage] for an item of a link feed (Blog.fetchLinks): its text is
+  /// the article on the page it links to, wherever that is, followed by
+  /// what the feed said. True when the text changed.
+  Future<bool> _tryLinkedPage(PageLookup lookup) async {
+    final feedHtml = lookup.feedHtml;
+    // An item with words of its own (on Hacker News, an "Ask HN") is read
+    // as the feed has it.
+    if (wordCount(feedHtml) >= linkedArticleWords) {
+      if (!_disposed) store.saveArticle(lookup.postId, ArticleState.feed);
+      return false;
+    }
+    final FetchResult page;
+    try {
+      page = await fetcher.get(lookup.url);
+    } on FetchError {
+      if (!_disposed) store.saveArticle(lookup.postId, ArticleState.failed);
+      return false;
+    }
+    if (_disposed) return false;
+    if (!page.ok || !_looksLikeHtml(page)) {
+      // A PDF or a picture has no article to show: the link stays a link.
+      store.saveArticle(lookup.postId, page.ok ? ArticleState.nothingMore : ArticleState.failed);
+      return false;
+    }
+    final (body, url, title) = (page.body, page.url, lookup.title);
+    final article = await Isolate.run(() => extractLinkedArticle(body, url, title: title));
+    if (_disposed) return false;
+    final html = article.html;
+    if (html == null) {
+      store.saveArticle(lookup.postId, ArticleState.nothingMore);
+      return false;
+    }
+    store.saveArticle(lookup.postId, ArticleState.linked, html: linkedPostHtml(html, feedHtml));
+    return true;
+  }
+
+  /// Turns fetching linked articles on or off for [blogId] (see
+  /// Blog.fetchLinks), and if on, fetches them for its recent posts. Done
+  /// once those are (or at once, if a look at pages was already under way:
+  /// that one takes them in).
+  Future<void> setFetchLinks(int blogId, bool fetchLinks) async {
+    store.setFetchLinks(blogId, fetchLinks);
+    _reload();
+    if (fetchLinks) await fetchArticles();
   }
 
   /// Counts the content of posts saved without counts (by subscribing, or by

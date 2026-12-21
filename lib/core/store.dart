@@ -19,7 +19,7 @@ import 'search.dart';
 import 'text.dart';
 
 /// Bumped whenever the schema changes; [Store] upgrades older files step by step.
-const schemaVersion = 7;
+const schemaVersion = 8;
 
 /// What came of looking at a post's page for the rest of its text.
 enum ArticleState {
@@ -38,6 +38,10 @@ enum ArticleState {
 
   /// The page could not be fetched. Tried again when you open the post.
   failed,
+
+  /// A link feed's item (see Blog.fetchLinks): the article it links to,
+  /// with the feed's text after it, replaced the feed's text.
+  linked,
 }
 
 /// What looking at a post's page for the rest of its text needs.
@@ -48,9 +52,14 @@ class PageLookup {
     required this.title,
     required this.feedHtml,
     required this.blogAddresses,
+    this.fetchLinks = false,
   });
 
   final int postId;
+
+  /// Whether the post is an item of a link feed, whose text is to come from
+  /// the page it links to (see Blog.fetchLinks).
+  final bool fetchLinks;
 
   /// The post's page.
   final Uri url;
@@ -65,7 +74,7 @@ class PageLookup {
 }
 
 /// The posts whose text came from their page, which a refresh leaves alone.
-const _fetched = "posts.article IN ('whole', 'paywalled')";
+const _fetched = "posts.article IN ('whole', 'paywalled', 'linked')";
 
 /// How a blog is treated on Home, on top of the order (PLAN.md §4).
 enum Level {
@@ -92,6 +101,7 @@ class Blog {
     required this.error,
     required this.followed,
     this.feedTitle,
+    this.fetchLinks = false,
   });
 
   final int id;
@@ -115,6 +125,11 @@ class Blog {
 
   /// When you subscribed.
   final DateTime followed;
+
+  /// Whether it is a feed of links to other sites' articles (like Hacker
+  /// News's), whose posts show the article each links to rather than the
+  /// link. Off unless you turn it on.
+  final bool fetchLinks;
 }
 
 class Post {
@@ -332,6 +347,10 @@ class Store {
       // renames itself.
       _db.execute('ALTER TABLE feeds ADD COLUMN name TEXT');
     });
+    _step(8, () {
+      // Whether the posts show the article each links to (Blog.fetchLinks).
+      _db.execute('ALTER TABLE feeds ADD COLUMN fetch_links INTEGER NOT NULL DEFAULT 0');
+    });
   }
 
   /// Runs one upgrade, to [version], if the file is older: all of it or
@@ -395,8 +414,34 @@ class Store {
         lastPost: _time(row['last_post']),
         error: row['error'] as String?,
         followed: _time(row['added'])!,
+        fetchLinks: row['fetch_links'] == 1,
       ),
   ];
+
+  /// Turns [Blog.fetchLinks] on or off for [blogId]. Either way its posts
+  /// are looked at afresh: turned on, the ones already looked at have their
+  /// linked articles fetched; turned off, the ones that showed a linked
+  /// article go back to the feed's text with the next refresh (those still
+  /// in the feed: what dropped out of it keeps the article).
+  void setFetchLinks(int blogId, bool fetchLinks) {
+    _db.execute('BEGIN');
+    try {
+      _db.execute('UPDATE feeds SET fetch_links = ? WHERE id = ?', [
+        if (fetchLinks) 1 else 0,
+        blogId,
+      ]);
+      _db.execute(
+        fetchLinks
+            ? "UPDATE posts SET article = NULL WHERE feed_id = ? AND article IN ('feed', 'nothingMore', 'failed')"
+            : "UPDATE posts SET article = NULL WHERE feed_id = ? AND article = 'linked'",
+        [blogId],
+      );
+      _db.execute('COMMIT');
+    } catch (_) {
+      _db.execute('ROLLBACK');
+      rethrow;
+    }
+  }
 
   /// Gives [blogId] your own [name], or with null or blank, its feed's title
   /// back.
@@ -978,7 +1023,8 @@ class Store {
 
   List<PageLookup> _pageLookups(String where, List<Object?> parameters) => [
     for (final row in _db.select('''
-      SELECT posts.id, posts.url, posts.title, posts.html, feeds.url AS feed_url, feeds.site_url
+      SELECT posts.id, posts.url, posts.title, posts.html, feeds.url AS feed_url, feeds.site_url,
+             feeds.fetch_links
       FROM posts JOIN feeds ON feeds.id = posts.feed_id $where
     ''', parameters))
       PageLookup(
@@ -987,6 +1033,7 @@ class Store {
         title: row['title'] as String,
         feedHtml: row['html'] as String,
         blogAddresses: [Uri.parse(row['feed_url'] as String), ?_uri(row['site_url'])],
+        fetchLinks: row['fetch_links'] == 1,
       ),
   ];
 

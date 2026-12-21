@@ -196,6 +196,85 @@ void main() {
     expect(web.requests, isNot(contains('/full')));
   });
 
+  test('link feeds: each post shows the article it links to, when turned on', () async {
+    final web = await FakeWeb.start();
+    addTearDown(web.close);
+    final prose = [
+      for (var i = 0; i < 30; i++)
+        '<p>Line $i about compilers, which runs on, with a comma or two, like prose does.</p>',
+    ].join();
+    web.pages['/story'] = ('text/html', '<html><body><article>$prose</article></body></html>');
+    web.pages['/tweet'] = (
+      'text/html',
+      '<html><body><p>Just twelve words, a caption.</p></body></html>',
+    );
+    web.pages['/paper.pdf'] = ('application/pdf', '%PDF-1.7 not an article');
+    // As Hacker News's feed has an item: only where it links, and the talk.
+    String item(String path) =>
+        '<p>Article URL: <a href="${web.url(path)}">${web.url(path)}</a></p>'
+        '<p>Comments URL: <a href="https://news.example/item?id=1">comments</a></p>'
+        '<p>Points: 312</p>';
+    final asked = [
+      for (var i = 0; i < 20; i++) '<p>A question of mine, line $i, asked at some length here.</p>',
+    ].join();
+    final now = DateTime.now();
+    ParsedPost post(String guid, String path, String html) => ParsedPost(
+      guid: guid,
+      title: guid,
+      url: web.url(path),
+      published: now.subtract(const Duration(hours: 1)),
+      html: html,
+    );
+    final store = Store.inMemory();
+    final blogId = store.addBlog(
+      Uri.parse('https://news.example/rss'),
+      ParsedFeed(
+        title: 'News',
+        siteUrl: null,
+        posts: [
+          post('story', '/story', item('/story')),
+          post('tweet', '/tweet', item('/tweet')),
+          post('pdf', '/paper.pdf', item('/paper.pdf')),
+          post('ask', '/ask', asked),
+        ],
+      ),
+    );
+    final library = Library(store);
+    addTearDown(library.dispose);
+    final byTitle = {for (final p in store.postsOf(blogId)) p.title: p.id};
+    ArticleState? state(String title) => store.articleState(byTitle[title]!);
+
+    // Off, as every feed starts: links to other sites are left as links.
+    await library.fetchArticles();
+    expect(state('story'), ArticleState.nothingMore);
+    expect(web.requests, isEmpty);
+
+    await library.setFetchLinks(blogId, true);
+    expect(store.blog(blogId)!.fetchLinks, isTrue);
+    expect(state('story'), ArticleState.linked);
+    final html = store.postHtml(byTitle['story']!)!;
+    expect(html, contains('Line 29 about compilers'));
+    expect(
+      html.indexOf('Line 29'),
+      lessThan(html.indexOf('Comments URL')),
+      reason: 'the feed after',
+    );
+    expect(state('tweet'), ArticleState.nothingMore, reason: 'too short to be an article');
+    expect(state('pdf'), ArticleState.nothingMore, reason: 'not a web page');
+    expect(state('ask'), ArticleState.feed, reason: 'words of its own');
+    expect(web.requests, isNot(contains('/ask')));
+
+    // A refresh, saving the feed again, keeps the article.
+    store.savePosts(blogId, [post('story', '/story', item('/story'))]);
+    expect(store.postHtml(byTitle['story']!), contains('Line 29 about compilers'));
+
+    // Off again: the next refresh brings back the feed's text.
+    await library.setFetchLinks(blogId, false);
+    expect(state('story'), isNull);
+    store.savePosts(blogId, [post('story', '/story', item('/story'))]);
+    expect(store.postHtml(byTitle['story']!), isNot(contains('Line 29')));
+  });
+
   group('subscriptions', () {
     String rss(String title) =>
         '<?xml version="1.0"?><rss version="2.0"><channel><title>$title</title>'

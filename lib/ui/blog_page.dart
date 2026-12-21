@@ -6,6 +6,8 @@
 /// post the ranker pushed down says why.
 library;
 
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 
 import '../core/store.dart';
@@ -39,6 +41,7 @@ class BlogPage extends StatelessWidget {
         child: _Header(
           blog: blog,
           onLevel: (level) => app.library.setLevel(blog.id, level),
+          onFetchLinks: (fetch) => unawaited(app.library.setFetchLinks(blog.id, fetch)),
           onUnsubscribe: () => app.unsubscribe(blog.id),
         ),
       );
@@ -63,10 +66,16 @@ class BlogPage extends StatelessWidget {
 }
 
 class _Header extends StatelessWidget {
-  const _Header({required this.blog, required this.onLevel, required this.onUnsubscribe});
+  const _Header({
+    required this.blog,
+    required this.onLevel,
+    required this.onFetchLinks,
+    required this.onUnsubscribe,
+  });
 
   final Blog blog;
   final ValueChanged<Level> onLevel;
+  final ValueChanged<bool> onFetchLinks;
   final VoidCallback onUnsubscribe;
 
   @override
@@ -96,6 +105,21 @@ class _Header extends StatelessWidget {
         ),
         const SizedBox(height: 10),
         LevelChoice(level: blog.level, onChanged: onLevel),
+        const SizedBox(height: 6),
+        // For feeds of links to other sites' articles, like Hacker News's.
+        Wrap(
+          spacing: 10,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Text('Posts show', style: small.copyWith(color: look.colors.detail)),
+            Choices<bool>(
+              options: const [(false, "the feed's text"), (true, 'the article each links to')],
+              chosen: blog.fetchLinks,
+              onChoose: onFetchLinks,
+              style: small,
+            ),
+          ],
+        ),
         if (blog.error != null) ...[
           const SizedBox(height: 10),
           Text('Could not check it: ${blog.error}', style: small),

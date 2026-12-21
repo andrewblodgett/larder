@@ -551,7 +551,12 @@ class _ReaderPageState extends State<ReaderPage> {
                   if (look.appearance.footnotes == Footnotes.atEnd && document.footnotes.isNotEmpty)
                     _notes(look, document),
                   if (_fetching)
-                    _endNote(look, 'Fetching the rest of this post from its site…')
+                    _endNote(
+                      look,
+                      _store.blog(post.blogId)?.fetchLinks ?? false
+                          ? 'Fetching the article from ${post.url?.host ?? 'its site'}…'
+                          : 'Fetching the rest of this post from its site…',
+                    )
                   else if (_paywalled)
                     _endNote(
                       look,
