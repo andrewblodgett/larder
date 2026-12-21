@@ -113,7 +113,10 @@ class Refresher {
         lastModified: result.lastModified,
       );
       return added;
-    } on Exception catch (error) {
+    } catch (error) {
+      // Anything, not only the expected failures: a feed that trips a bug in
+      // the parser must still be marked failed and backed off, not stop the
+      // workers checking the other blogs.
       if (stopped) return null;
       store.failed(state.blogId, error: '$error', retryAfter: at.add(backoff(state.failures + 1)));
       return null;

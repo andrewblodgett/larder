@@ -146,6 +146,7 @@ class AppState extends ChangeNotifier {
     await window.connect();
     await window.setFrost(appearance.frost);
     library.startRefreshing();
+    unawaited(pictures.prune());
   }
 
   /// Shows a page in place of a blog's page or a tab (which stays open).

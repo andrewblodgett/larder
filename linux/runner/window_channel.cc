@@ -144,6 +144,23 @@ static gboolean on_delete(GtkWidget* widget, GdkEvent* event, gpointer data) {
   return TRUE;
 }
 
+// --- opening links ---
+
+// Opens `uri` in the app the desktop has chosen for it (the browser, for a web
+// page). GTK launches it with a Wayland activation token from the compositor,
+// which is what lets the browser come to the front: a program started plainly,
+// as xdg-open from Dart would be, has no token, and COSMIC (like GNOME and KDE)
+// will not give it focus. Answers whether the launch worked.
+static gboolean open_uri(WindowChannel* self, const gchar* uri) {
+  guint32 time = self->last_press != nullptr ? self->last_press->button.time : GDK_CURRENT_TIME;
+  g_autoptr(GError) error = nullptr;
+  if (!gtk_show_uri_on_window(self->window, uri, time, &error)) {
+    g_warning("Could not open %s: %s", uri, error->message);
+    return FALSE;
+  }
+  return TRUE;
+}
+
 // --- the channel ---
 
 static FlMethodResponse* handle(WindowChannel* self, const gchar* method, FlValue* args) {
@@ -164,6 +181,13 @@ static FlMethodResponse* handle(WindowChannel* self, const gchar* method, FlValu
                                    press->y_root, press->time);
     }
     release_pointer(self);
+  } else if (strcmp(method, "openUri") == 0) {
+    if (args == nullptr || fl_value_get_type(args) != FL_VALUE_TYPE_STRING) {
+      return FL_METHOD_RESPONSE(
+          fl_method_error_response_new("bad-uri", "openUri needs a URI", nullptr));
+    }
+    return FL_METHOD_RESPONSE(
+        fl_method_success_response_new(fl_value_new_bool(open_uri(self, fl_value_get_string(args)))));
   } else if (strcmp(method, "minimize") == 0) {
     gtk_window_iconify(self->window);
   } else if (strcmp(method, "present") == 0) {

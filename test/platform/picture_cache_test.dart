@@ -38,4 +38,21 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 50));
     expect(web.requests, ['/gone.png']);
   });
+
+  test('pruning removes the pictures shown longest ago, down to the limit', () async {
+    final now = DateTime(2026, 6, 1);
+    File put(String name, int bytes, Duration ago) => File('${folder.path}/$name')
+      ..writeAsBytesSync(List.filled(bytes, 0))
+      ..setLastModifiedSync(now.subtract(ago));
+    put('old', 100, const Duration(days: 30));
+    put('older', 100, const Duration(days: 60));
+    put('recent', 100, const Duration(days: 1));
+    put('arriving.part', 100, const Duration(minutes: 1));
+    put('abandoned.part', 100, const Duration(days: 2));
+
+    await cache.prune(limit: 150, now: now);
+
+    final left = folder.listSync().map((entry) => entry.uri.pathSegments.last).toSet();
+    expect(left, {'recent', 'arriving.part'});
+  });
 }

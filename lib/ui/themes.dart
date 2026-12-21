@@ -55,8 +55,5 @@ class ThemeColors {
 
   final bool isDark;
 
-  /// The close button's hover color, the one warm accent desktops agree on.
-  Color get closeHover => const Color(0xFFC4453C);
-
   static Color _opaque(int rgb) => Color(0xFF000000 | rgb);
 }

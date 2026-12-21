@@ -297,7 +297,7 @@ not polish. A post where any of the three is broken counts as a failing test.
   picture opens it full-window over the frosted background; Esc closes it.
 - **Links:** relative URLs resolved against the post. Links to `#anchors` inside the
   post scroll there. Links to a post from a blog you follow open in the reader.
-  Everything else opens in your default browser (through `xdg-open`). Hovering a
+  Everything else opens in your default browser, brought to the front (GTK launches it with a Wayland activation token; `xdg-open` is the fallback). Hovering a
   link shows its domain in small text at the bottom of the window, like a browser's
   status line.
 - **Footnotes:** detect `a[href^="#fn"]`, Substack `footnote-anchor`,

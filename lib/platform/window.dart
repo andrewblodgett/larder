@@ -77,6 +77,19 @@ class AppWindow extends ChangeNotifier {
   Future<void> toggleFullscreen() => _call('toggleFullscreen');
   Future<void> close() => _call('close');
 
+  /// Opens [uri] in the desktop's app for it (the browser, for a web page) and
+  /// brings that app forward. Answers false where the runner could not: then
+  /// nothing was opened.
+  static Future<bool> openUri(String uri) async {
+    try {
+      return await _channel.invokeMethod<bool>('openUri', uri) ?? false;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
   /// Ask for frosted glass, and learn whether it is on.
   Future<void> setFrost(bool enabled) async {
     final on = await _call('setFrost', enabled) == true;

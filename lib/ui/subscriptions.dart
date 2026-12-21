@@ -53,7 +53,7 @@ class _SubscriptionsState extends State<Subscriptions> {
     try {
       feeds = readOpml(await file.readAsString());
     } on FormatException catch (error) {
-      _say('${file.name} is not an OPML file Larder can read: ${error.message}');
+      _say('Could not import ${file.name}. ${error.message}');
       return;
     } on FileSystemException catch (error) {
       _say('Could not read ${file.name}: ${error.message}');

@@ -18,6 +18,14 @@ import '../core/fetch.dart' show maxBytes, requestTimeout, userAgent;
 /// How many pictures download at once.
 const _parallel = 4;
 
+/// How much the cache may hold, in bytes. Past that, [PictureCache.prune]
+/// removes the pictures shown longest ago.
+const cacheLimit = 500 * 1024 * 1024;
+
+/// How old a half-written download must be before pruning removes it: a
+/// younger one may still be arriving.
+const _abandoned = Duration(hours: 1);
+
 class PictureData {
   const PictureData(this.bytes, {required this.svg});
 
@@ -75,6 +83,7 @@ class PictureCache {
     final file = File('$folder/${sha1.convert(utf8.encode('$url'))}');
     if (file.existsSync()) {
       final bytes = await file.readAsBytes();
+      unawaited(_markShown(file));
       return PictureData(bytes, svg: _isSvg(bytes));
     }
     await _turn();
@@ -91,6 +100,8 @@ class PictureCache {
       throw const PictureError('could not connect');
     } on HttpException catch (error) {
       throw PictureError(error.message);
+    } on TlsException {
+      throw const PictureError('could not connect securely');
     } finally {
       _running--;
       if (_waiting.isNotEmpty) _waiting.removeFirst().complete();
@@ -127,6 +138,51 @@ class PictureCache {
       if (builder.length > maxBytes) throw const PictureError('too large');
     }
     return builder.takeBytes();
+  }
+
+  /// A picture's file was last changed when it was last shown, so pruning
+  /// can tell the ones you still look at from the ones you never will again.
+  Future<void> _markShown(File file) async {
+    try {
+      await file.setLastModified(DateTime.now());
+    } on FileSystemException {
+      // Pruning may then take it a little early: it is downloaded again.
+    }
+  }
+
+  /// Removes the pictures shown longest ago until the cache holds at most
+  /// [limit] bytes, and any download abandoned halfway. Run once at startup.
+  Future<void> prune({int limit = cacheLimit, DateTime? now}) async {
+    final abandonedBefore = (now ?? DateTime.now()).subtract(_abandoned);
+    final kept = <(File, FileStat)>[];
+    try {
+      await for (final entry in Directory(folder).list()) {
+        if (entry is! File) continue;
+        final stat = await entry.stat();
+        if (!entry.path.endsWith('.part')) {
+          kept.add((entry, stat));
+        } else if (stat.modified.isBefore(abandonedBefore)) {
+          await _delete(entry);
+        }
+      }
+    } on FileSystemException {
+      return; // the folder went away: nothing to prune
+    }
+    var total = kept.fold(0, (sum, file) => sum + file.$2.size);
+    kept.sort((a, b) => a.$2.modified.compareTo(b.$2.modified));
+    for (final (file, stat) in kept) {
+      if (total <= limit) break;
+      if (await _delete(file)) total -= stat.size;
+    }
+  }
+
+  Future<bool> _delete(File file) async {
+    try {
+      await file.delete();
+      return true;
+    } on FileSystemException {
+      return false;
+    }
   }
 
   void close() => _client.close(force: true);

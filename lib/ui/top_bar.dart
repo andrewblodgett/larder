@@ -237,6 +237,8 @@ class _PostTab extends StatelessWidget {
   }
 }
 
+/// Minimize, maximize and close, drawn as COSMIC's own apps draw them: small
+/// glyphs in the accent color, each in a circle that shows on hover.
 class _WindowButtons extends StatelessWidget {
   const _WindowButtons({required this.window, required this.onClose});
 
@@ -249,17 +251,21 @@ class _WindowButtons extends StatelessWidget {
   Widget build(BuildContext context) {
     return ListenableBuilder(
       listenable: window,
-      builder: (context, _) => Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          _WindowButton(glyph: _Glyph.minimize, onTap: window.minimize, tooltip: 'Minimize'),
-          _WindowButton(
-            glyph: window.state.maximized ? _Glyph.restore : _Glyph.maximize,
-            onTap: window.toggleMaximize,
-            tooltip: window.state.maximized ? 'Restore' : 'Maximize',
-          ),
-          _WindowButton(glyph: _Glyph.close, onTap: onClose, tooltip: 'Close'),
-        ],
+      builder: (context, _) => Padding(
+        padding: const EdgeInsets.only(left: 6, right: 8),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          spacing: 4,
+          children: [
+            _WindowButton(glyph: _Glyph.minimize, onTap: window.minimize, tooltip: 'Minimize'),
+            _WindowButton(
+              glyph: window.state.maximized ? _Glyph.restore : _Glyph.maximize,
+              onTap: window.toggleMaximize,
+              tooltip: window.state.maximized ? 'Restore' : 'Maximize',
+            ),
+            _WindowButton(glyph: _Glyph.close, onTap: onClose, tooltip: 'Close'),
+          ],
+        ),
       ),
     );
   }
@@ -274,25 +280,24 @@ class _WindowButton extends StatelessWidget {
   final VoidCallback onTap;
   final String tooltip;
 
+  /// The hover circle's width, and the glyph's.
+  static const _circle = 28.0, _glyph = 12.0;
+
   @override
   Widget build(BuildContext context) {
-    final colors = Look.of(context).colors;
-    final closing = glyph == _Glyph.close;
+    final accent = Look.of(context).colors.accent;
     return Clickable(
       onTap: onTap,
       tooltip: tooltip,
       builder: (context, hovered, focused) => Container(
-        width: 44,
-        height: topBarHeight - 1,
-        color: hovered ? (closing ? colors.closeHover : colors.rule) : null,
-        alignment: Alignment.center,
-        child: CustomPaint(
-          size: const Size(10, 10),
-          painter: _WindowGlyph(
-            glyph,
-            hovered && closing ? const Color(0xFFFFFFFF) : (hovered ? colors.ink : colors.detail),
-          ),
+        width: _circle,
+        height: _circle,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: hovered || focused ? accent.withValues(alpha: 0.16) : null,
         ),
+        alignment: Alignment.center,
+        child: CustomPaint(size: const Size.square(_glyph), painter: _WindowGlyph(glyph, accent)),
       ),
     );
   }
@@ -308,29 +313,47 @@ class _WindowGlyph extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final pen = Paint()
       ..color = color
-      ..strokeWidth = 1
+      ..strokeWidth = 1.5
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round
       ..style = PaintingStyle.stroke;
     final w = size.width, h = size.height;
     switch (glyph) {
       case _Glyph.minimize:
-        canvas.drawLine(Offset(0, h / 2 + 0.5), Offset(w, h / 2 + 0.5), pen);
+        canvas.drawLine(Offset(w * 0.15, h / 2), Offset(w * 0.85, h / 2), pen);
       case _Glyph.maximize:
-        canvas.drawRect(Rect.fromLTWH(0.5, 0.5, w - 1, h - 1), pen);
+        // Two arrows pointing out to opposite corners.
+        _arrow(canvas, pen, from: Offset(w * 0.6, h * 0.4), to: Offset(w, 0), head: w * 0.4);
+        _arrow(canvas, pen, from: Offset(w * 0.4, h * 0.6), to: Offset(0, h), head: w * 0.4);
       case _Glyph.restore:
-        canvas.drawRect(Rect.fromLTWH(0.5, 2.5, w - 3, h - 3), pen);
-        canvas.drawPath(
-          Path()
-            ..moveTo(2.5, 2.5)
-            ..lineTo(2.5, 0.5)
-            ..lineTo(w - 0.5, 0.5)
-            ..lineTo(w - 0.5, h - 2.5)
-            ..lineTo(w - 2.5, h - 2.5),
-          pen,
-        );
+        // The same arrows, pointing in.
+        _arrow(canvas, pen, from: Offset(w, 0), to: Offset(w * 0.58, h * 0.42), head: w * 0.4);
+        _arrow(canvas, pen, from: Offset(0, h), to: Offset(w * 0.42, h * 0.58), head: w * 0.4);
       case _Glyph.close:
-        canvas.drawLine(Offset.zero, Offset(w, h), pen);
-        canvas.drawLine(Offset(w, 0), Offset(0, h), pen);
+        canvas.drawLine(Offset(w * 0.1, h * 0.1), Offset(w * 0.9, h * 0.9), pen);
+        canvas.drawLine(Offset(w * 0.9, h * 0.1), Offset(w * 0.1, h * 0.9), pen);
     }
+  }
+
+  /// A diagonal arrow from [from] to [to], its head two strokes along the
+  /// sides of the square it points into the corner of, [head] long.
+  void _arrow(
+    Canvas canvas,
+    Paint pen, {
+    required Offset from,
+    required Offset to,
+    required double head,
+  }) {
+    canvas.drawLine(from, to, pen);
+    final back = from - to;
+    final dx = back.dx.sign * head, dy = back.dy.sign * head;
+    canvas.drawPath(
+      Path()
+        ..moveTo(to.dx + dx, to.dy)
+        ..lineTo(to.dx, to.dy)
+        ..lineTo(to.dx, to.dy + dy),
+      pen,
+    );
   }
 
   @override
