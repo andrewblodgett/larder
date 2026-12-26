@@ -45,7 +45,9 @@ Uri normalizeAddress(String typed) {
   if (text.startsWith('feed:')) text = text.substring(5).replaceFirst(RegExp('^//'), '');
   if (!text.contains('://')) text = 'https://$text';
   final uri = Uri.tryParse(text);
-  if (uri == null || !(uri.host.contains('.') || uri.host == 'localhost')) {
+  if (uri == null ||
+      !(uri.scheme == 'http' || uri.scheme == 'https') ||
+      !(uri.host.contains('.') || uri.host == 'localhost')) {
     throw DiscoveryError('“${typed.trim()}” does not look like a web address.');
   }
   return uri.path.isEmpty ? uri.replace(path: '/') : uri;

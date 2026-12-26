@@ -33,7 +33,7 @@ void main() {
       ),
       lists: Lists(postsPerBlog: 5, readOnBlogs: false, paywalled: false, homeReachDays: 14),
       behaviour: Behaviour(
-        fadeTopBar: false,
+        fadeTopBar: true,
         markRead: MarkRead.afterReading,
         linksToPosts: LinksToPosts.browser,
         reopenTabs: false,
@@ -58,6 +58,13 @@ void main() {
       Settings.fromJsonText('{"behaviour": {"markRead": "someday"}}').behaviour.markRead,
       MarkRead.onOpen,
     );
+  });
+
+  test('the top bar stays unless set to fade since that became a choice to make', () {
+    expect(const Settings().behaviour.fadeTopBar, isFalse);
+    // Older files all say this: it was the default, saved with the rest.
+    final old = Settings.fromJsonText('{"behaviour": {"fadeTopBar": true}}');
+    expect(old.behaviour.fadeTopBar, isFalse);
   });
 
   test('a broken or hand-edited file falls back value by value', () {

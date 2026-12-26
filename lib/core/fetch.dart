@@ -48,9 +48,13 @@ class FetchResult {
 }
 
 class FetchError implements Exception {
-  const FetchError(this.message);
+  const FetchError(this.message, {this.unreachable = false});
 
   final String message;
+
+  /// Whether no connection was made at all, which may be this computer being
+  /// offline rather than anything wrong with the blog.
+  final bool unreachable;
 
   @override
   String toString() => message;
@@ -74,7 +78,10 @@ class Fetcher {
     } on TimeoutException {
       throw const FetchError('timed out');
     } on SocketException catch (error) {
-      throw FetchError('could not connect (${error.osError?.message ?? error.message})');
+      throw FetchError(
+        'could not connect (${error.osError?.message ?? error.message})',
+        unreachable: true,
+      );
     } on HandshakeException {
       throw const FetchError('secure connection failed');
     } on HttpException catch (error) {

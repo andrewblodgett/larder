@@ -143,7 +143,7 @@ enum LinksToPosts { larder, browser }
 /// How Larder behaves.
 class Behaviour {
   const Behaviour({
-    this.fadeTopBar = true,
+    this.fadeTopBar = false,
     this.markRead = MarkRead.onOpen,
     this.linksToPosts = LinksToPosts.larder,
     this.reopenTabs = true,
@@ -153,15 +153,19 @@ class Behaviour {
     const defaults = Behaviour();
     final fields = JsonFields(json);
     return Behaviour(
-      fadeTopBar: fields.pick('fadeTopBar', defaults.fadeTopBar),
+      fadeTopBar: fields.pick(_fadeTopBarField, defaults.fadeTopBar),
       markRead: fields.choice('markRead', MarkRead.values, defaults.markRead),
       linksToPosts: fields.choice('linksToPosts', LinksToPosts.values, defaults.linksToPosts),
       reopenTabs: fields.pick('reopenTabs', defaults.reopenTabs),
     );
   }
 
+  /// Not "fadeTopBar", as it was while fading was the default: every saved
+  /// settings file says true there, chosen or not, and would keep it fading.
+  static const _fadeTopBarField = 'topBarFades';
+
   Map<String, Object?> toJson() => {
-    'fadeTopBar': fadeTopBar,
+    _fadeTopBarField: fadeTopBar,
     'markRead': markRead.name,
     'linksToPosts': linksToPosts.name,
     'reopenTabs': reopenTabs,
@@ -179,8 +183,8 @@ class Behaviour {
     reopenTabs: reopenTabs ?? this.reopenTabs,
   );
 
-  /// Whether the top bar fades away while you read (it comes back when the
-  /// mouse moves).
+  /// Whether the top bar, with your tabs, fades away as you read on (it comes
+  /// back when the mouse moves or you scroll back up).
   final bool fadeTopBar;
 
   final MarkRead markRead;

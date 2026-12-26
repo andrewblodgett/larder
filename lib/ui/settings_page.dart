@@ -314,9 +314,10 @@ class _SettingsPageState extends State<SettingsPage> {
           const _Heading('Behaviour'),
           _Choice<bool>(
             label: 'Top bar',
-            options: const [(true, 'Fades while reading'), (false, 'Always shows')],
+            options: const [(false, 'Always shows'), (true, 'Fades while reading')],
             chosen: behaviour.fadeTopBar,
             onChoose: (fade) => _behave((b) => b.copyWith(fadeTopBar: fade)),
+            note: 'Your tabs are in it. Moving the mouse or scrolling up brings it back.',
           ),
           _Choice<MarkRead>(
             label: 'Read means',
@@ -359,7 +360,7 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
           _Row(
             label: '',
-            child: TextLink('Check every blog now   Ctrl+R', onTap: _app.library.refresh),
+            child: TextLink('Check every blog now   Ctrl+R', onTap: _app.checkBlogsNow),
           ),
 
           const _Heading('Subscriptions'),

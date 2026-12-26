@@ -6,8 +6,12 @@
 ///
 /// It also notes which rows you have seen, and in which place (an
 /// "impression"), so the ranker can tell a post you passed over from one you
-/// never saw (PLAN.md §5, "Seen but never opened").
+/// never saw (PLAN.md §5, "Seen but never opened"). A row counts once it has
+/// been in view for a moment, not as it flies past, and not before you have
+/// moved the mouse over Home: Larder may have opened by itself, at login.
 library;
+
+import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 
@@ -17,6 +21,9 @@ import 'blogs_page.dart' show EmptyPage;
 import 'column.dart';
 import 'look.dart';
 import 'post_row.dart';
+
+/// How long a row must be in view to count as seen.
+const seenAfter = Duration(seconds: 1);
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key, required this.app});
@@ -46,11 +53,12 @@ class _HomePageState extends State<HomePage> {
   @override
   void initState() {
     super.initState();
-    _lifecycle = AppLifecycleListener(onResume: _noteSeen);
+    _lifecycle = AppLifecycleListener(onResume: _look);
   }
 
   @override
   void dispose() {
+    _looking?.cancel();
     _lifecycle.dispose();
     super.dispose();
   }
@@ -65,19 +73,50 @@ class _HomePageState extends State<HomePage> {
   /// Whether a post or a blog's page is over Home, hiding it.
   bool get _covered => app.reading != null || app.blogPage != null;
 
-  /// Notes the rows at least half in the window as seen.
-  void _noteSeen() {
-    if (!mounted || _covered || !_windowFocused) return;
+  /// Whether you have done anything on Home since it opened.
+  bool _attended = false;
+
+  /// Runs while the rows in view wait to count as seen.
+  Timer? _looking;
+
+  void _attend() {
+    if (_attended) return;
+    _attended = true;
+    _look();
+  }
+
+  /// Notes the rows in view as seen, if they still are after [seenAfter].
+  /// Called whenever what is in view may have changed, which starts the wait
+  /// again.
+  void _look() {
+    _looking?.cancel();
+    if (!mounted || !_attended) return;
+    final before = {for (final (:post, place: _) in _inView()) post.id};
+    if (before.isEmpty) return;
+    _looking = Timer(seenAfter, () {
+      if (!mounted) return;
+      for (final (:post, :place) in _inView()) {
+        if (before.contains(post.id)) app.library.markSeen(post, place);
+      }
+    });
+  }
+
+  /// The rows at least half in the window, with their places; none while
+  /// Home is covered or the window is not in front.
+  List<({Post post, int place})> _inView() {
+    if (_covered || !_windowFocused) return const [];
     final viewport = _viewportKey.currentContext?.findRenderObject() as RenderBox?;
-    if (viewport == null || !viewport.attached) return;
+    if (viewport == null || !viewport.attached) return const [];
     final window = viewport.localToGlobal(Offset.zero) & viewport.size;
+    final rows = <({Post post, int place})>[];
     for (final (place, post) in _rows.indexed) {
       final row = _rowKeys[post.id]?.currentContext?.findRenderObject() as RenderBox?;
       if (row == null || !row.attached) continue;
       final box = row.localToGlobal(Offset.zero) & row.size;
       final inside = box.intersect(window);
-      if (inside.height >= box.height / 2) app.library.markSeen(post, place);
+      if (inside.height >= box.height / 2) rows.add((post: post, place: place));
     }
+    return rows;
   }
 
   @override
@@ -95,14 +134,19 @@ class _HomePageState extends State<HomePage> {
       final onPage = {for (final post in _rows) post.id};
       _rowKeys.removeWhere((id, _) => !onPage.contains(id));
       // Look once this layout is on screen.
-      WidgetsBinding.instance.addPostFrameCallback((_) => _noteSeen());
+      WidgetsBinding.instance.addPostFrameCallback((_) => _look());
       return NotificationListener<ScrollEndNotification>(
         onNotification: (_) {
-          _noteSeen();
+          _look();
           return false;
         },
-        child: KeyedSubtree(
+        child: Listener(
           key: _viewportKey,
+          behavior: HitTestBehavior.translucent,
+          onPointerHover: (_) => _attend(),
+          onPointerDown: (_) => _attend(),
+          onPointerSignal: (_) => _attend(),
+          onPointerPanZoomStart: (_) => _attend(),
           child: ColumnPage(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,

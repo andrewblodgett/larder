@@ -305,15 +305,26 @@ void _absolutize(Element article, Uri pageUrl) {
 }
 
 /// Whether [article] starts the way the feed's text does: the first words
-/// of the feed's first line of any length appear in it. (A feed with no text
-/// is continued by anything.)
+/// of the feed's first line of any length appear in it. A feed that sends only
+/// a picture (a comic) is continued by something with that picture in it, not
+/// by whatever else its page says; one that sends nothing, by anything.
 bool _continues(String feedHtml, String article) {
   final lines = [for (final line in plainText(feedHtml).split('\n')) _squash(line)];
   final first = lines.firstWhere((line) => line.split(' ').length >= 3, orElse: () => '');
-  if (first.isEmpty) return true;
+  if (first.isEmpty) {
+    final pictures = _pictureNames(feedHtml);
+    return pictures.isEmpty || pictures.intersection(_pictureNames(article)).isNotEmpty;
+  }
   final opening = first.split(' ').take(8).join(' ');
   return _squash(plainText(article)).contains(opening);
 }
+
+/// The file names of the pictures in [fragment]: a page and its feed may
+/// give the same picture by different addresses.
+Set<String> _pictureNames(String fragment) => {
+  for (final picture in html.parseFragment(fragment).querySelectorAll('img[src]'))
+    ?Uri.tryParse(picture.attributes['src']!)?.pathSegments.lastOrNull,
+};
 
 /// Lowercase words separated by single spaces, punctuation gone, so text
 /// compares the same however it was marked up.

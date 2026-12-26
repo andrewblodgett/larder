@@ -2,8 +2,8 @@
 ///
 ///     [ Home  Blogs  Continue | post  post ]   [ checking…  paste a blog…  Subscribe  Settings  –  □  × ]
 ///
-/// After the pages come the posts open in tabs: click one to show it, its ×
-/// or a middle click to close it.
+/// After the pages come the posts open in tabs (see tab_strip.dart), which the
+/// subscribe field makes room for by folding away.
 /// It is also the window's title bar: drag its empty parts to move the window,
 /// double-click them to maximize. Nothing page-specific ever goes here.
 library;
@@ -14,8 +14,10 @@ import 'package:flutter/widgets.dart';
 
 import '../platform/window.dart';
 import 'app_state.dart';
+import 'cosmic_icon.dart';
 import 'look.dart';
 import 'subscribe_field.dart';
+import 'tab_strip.dart';
 import 'widgets.dart';
 
 const topBarHeight = 42.0;
@@ -41,55 +43,10 @@ class TopBar extends StatelessWidget {
               onDoubleTap: window.toggleMaximize,
             ),
           ),
-          ListenableBuilder(
-            listenable: Listenable.merge([app, app.library]),
-            builder: (context, _) => Row(
-              children: [
-                const SizedBox(width: 12),
-                for (final page in LarderPage.values)
-                  if (page != LarderPage.settings)
-                    BarTab(
-                      label: page.title,
-                      selected: app.page == page && app.reading == null,
-                      onTap: () => app.show(page),
-                    ),
-                if (app.tabs.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    child: SizedBox(
-                      width: 1,
-                      height: 16,
-                      child: ColoredBox(color: look.colors.rule),
-                    ),
-                  ),
-                Expanded(
-                  child: Row(
-                    children: [
-                      for (final post in app.tabs)
-                        Flexible(
-                          child: _PostTab(
-                            key: ValueKey(post.id),
-                            title: post.title,
-                            selected: app.reading?.id == post.id,
-                            onTap: () => app.openPost(post),
-                            onClose: () => app.closeTab(post),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-                if (app.library.refreshing) Text('checking blogs…', style: look.type.small),
-                const SizedBox(width: 16),
-                SubscribeField(app: app),
-                const SizedBox(width: 18),
-                BarTab(
-                  label: LarderPage.settings.title,
-                  selected: app.page == LarderPage.settings && app.reading == null,
-                  onTap: () => app.show(LarderPage.settings),
-                ),
-                const SizedBox(width: 8),
-                _WindowButtons(window: window, onClose: app.quit),
-              ],
+          LayoutBuilder(
+            builder: (context, constraints) => ListenableBuilder(
+              listenable: Listenable.merge([app, app.library]),
+              builder: (context, _) => _contents(look, constraints.maxWidth),
             ),
           ),
           Positioned(
@@ -102,6 +59,55 @@ class TopBar extends StatelessWidget {
       ),
     );
   }
+
+  /// What is in the bar, [width] wide. The subscribe field needs as much room
+  /// as three tabs, so it folds to a link while posts are open or the window
+  /// is narrow; opened in a narrow window, it takes the place of the pages and
+  /// tabs until you are done.
+  Widget _contents(Look look, double width) {
+    final em = look.type.text.fontSize!;
+    final narrow = width < em * 52, tiny = width < em * 42;
+    final fieldOpen = app.subscribing || (app.tabs.isEmpty && !narrow);
+    return Row(
+      children: [
+        const SizedBox(width: 12),
+        if (!(narrow && fieldOpen)) ..._pages(look),
+        Expanded(
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: narrow && fieldOpen ? null : TabStrip(app: app, height: topBarHeight),
+          ),
+        ),
+        if (app.library.refreshing && !narrow) Text('checking blogs…', style: look.type.small),
+        const SizedBox(width: 16),
+        SubscribeField(app: app, open: fieldOpen, showLink: fieldOpen || !tiny),
+        const SizedBox(width: 18),
+        BarTab(
+          label: LarderPage.settings.title,
+          selected: app.page == LarderPage.settings && app.reading == null,
+          onTap: () => app.show(LarderPage.settings),
+        ),
+        const SizedBox(width: 8),
+        _WindowButtons(window: app.window, onClose: app.quit),
+      ],
+    );
+  }
+
+  /// The pages' names, and a rule before the tabs if there are any.
+  List<Widget> _pages(Look look) => [
+    for (final page in LarderPage.values)
+      if (page != LarderPage.settings)
+        BarTab(
+          label: page.title,
+          selected: app.page == page && app.reading == null,
+          onTap: () => app.show(page),
+        ),
+    if (app.tabs.isNotEmpty)
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        child: SizedBox(width: 1, height: 16, child: ColoredBox(color: look.colors.rule)),
+      ),
+  ];
 }
 
 /// A page's name in the bar, underlined while it is the page showing.
@@ -140,109 +146,10 @@ class BarTab extends StatelessWidget {
   }
 }
 
-/// A post open in a tab: its title, cut short, and a × to close it that shows
-/// while the pointer is over the tab (or always, on the tab showing).
-class _PostTab extends StatelessWidget {
-  const _PostTab({
-    super.key,
-    required this.title,
-    required this.selected,
-    required this.onTap,
-    required this.onClose,
-  });
-
-  static const widest = 200.0;
-
-  final String title;
-  final bool selected;
-  final VoidCallback onTap;
-  final VoidCallback onClose;
-
-  @override
-  Widget build(BuildContext context) {
-    final look = Look.of(context);
-    return ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: widest),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          // With many tabs open, each gets too narrow for its ×: then it
-          // shows only what of its title fits (a middle click still closes).
-          final roomy = constraints.maxWidth >= narrowest;
-          return _tab(look, roomy: roomy);
-        },
-      ),
-    );
-  }
-
-  /// Below this width a tab drops its × and its padding.
-  static const narrowest = 64.0;
-
-  Widget _tab(Look look, {required bool roomy}) {
-    return Clickable(
-      onTap: onTap,
-      onMiddleClick: onClose,
-      tooltip: title,
-      builder: (context, hovered, focused) => Container(
-        height: topBarHeight,
-        padding: roomy ? const EdgeInsets.only(left: 10, right: 4) : const EdgeInsets.only(left: 4),
-        decoration: BoxDecoration(
-          border: Border(
-            bottom: BorderSide(
-              color: selected ? look.colors.accent : const Color(0x00000000),
-              width: 1.5,
-            ),
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Flexible(
-              child: Text(
-                title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                softWrap: false,
-                style: look.type.text.copyWith(
-                  color: selected || hovered || focused ? look.colors.ink : look.colors.detail,
-                ),
-              ),
-            ),
-            // Always laid out, so the title does not jump when it appears.
-            if (roomy)
-              Opacity(
-                opacity: hovered || selected ? 1 : 0,
-                child: Clickable(
-                  onTap: onClose,
-                  tooltip: 'Close',
-                  builder: (context, overX, _) => Container(
-                    width: 20,
-                    height: 20,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: overX ? look.colors.rule : null,
-                      borderRadius: BorderRadius.circular(3),
-                    ),
-                    child: CustomPaint(
-                      size: const Size(7, 7),
-                      painter: _WindowGlyph(
-                        _Glyph.close,
-                        overX ? look.colors.ink : look.colors.detail,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// Minimize, maximize and close, drawn as COSMIC's own apps draw them: small
-/// glyphs in the accent color, each in a highlight that shows on hover, as
-/// round as COSMIC's roundness setting makes it.
-class _WindowButtons extends StatelessWidget {
+/// Minimize, maximize and close, with COSMIC's own icons, sizes and colors (from
+/// libcosmic's header bar): in the accent color while the window is in front, in
+/// the text's color while it is not.
+class _WindowButtons extends StatefulWidget {
   const _WindowButtons({required this.window, required this.onClose});
 
   final AppWindow window;
@@ -250,117 +157,101 @@ class _WindowButtons extends StatelessWidget {
   /// Closing goes through the app, which first saves what you were reading.
   final VoidCallback onClose;
 
+  /// The room between two buttons, and past the last.
+  static const _gap = 8.0, _edge = 7.0;
+
+  @override
+  State<_WindowButtons> createState() => _WindowButtonsState();
+}
+
+class _WindowButtonsState extends State<_WindowButtons> {
+  late final AppLifecycleListener _lifecycle;
+  bool _inFront = true;
+
+  @override
+  void initState() {
+    super.initState();
+    final state = WidgetsBinding.instance.lifecycleState;
+    _inFront = state == null || state == AppLifecycleState.resumed;
+    // On the Linux desktop "resumed" means the window has focus.
+    _lifecycle = AppLifecycleListener(
+      onStateChange: (state) => setState(() => _inFront = state == AppLifecycleState.resumed),
+    );
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
+    final window = widget.window;
+    final colors = Look.of(context).colors;
+    final color = _inFront ? colors.accent : colors.ink;
     return ListenableBuilder(
       listenable: window,
-      builder: (context, _) => Padding(
-        padding: const EdgeInsets.only(left: 6, right: 8),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          spacing: 4,
-          children: [
-            _WindowButton(glyph: _Glyph.minimize, onTap: window.minimize, tooltip: 'Minimize'),
-            _WindowButton(
-              glyph: window.state.maximized ? _Glyph.restore : _Glyph.maximize,
-              onTap: window.toggleMaximize,
-              tooltip: window.state.maximized ? 'Restore' : 'Maximize',
-            ),
-            _WindowButton(glyph: _Glyph.close, onTap: onClose, tooltip: 'Close'),
-          ],
-        ),
-      ),
+      builder: (context, _) {
+        final maximized = window.state.maximized;
+        return Padding(
+          padding: const EdgeInsets.only(right: _WindowButtons._edge),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: _WindowButtons._gap,
+            children: [
+              _WindowButton(
+                CosmicIcon.minimize,
+                color,
+                onTap: window.minimize,
+                tooltip: 'Minimize',
+              ),
+              _WindowButton(
+                maximized ? CosmicIcon.restore : CosmicIcon.maximize,
+                color,
+                onTap: window.toggleMaximize,
+                tooltip: maximized ? 'Restore' : 'Maximize',
+              ),
+              _WindowButton(CosmicIcon.close, color, onTap: widget.onClose, tooltip: 'Close'),
+            ],
+          ),
+        );
+      },
     );
   }
 }
 
-enum _Glyph { minimize, maximize, restore, close }
-
 class _WindowButton extends StatelessWidget {
-  const _WindowButton({required this.glyph, required this.onTap, required this.tooltip});
+  const _WindowButton(this.icon, this.color, {required this.onTap, required this.tooltip});
 
-  final _Glyph glyph;
+  final CosmicIcon icon;
+  final Color color;
   final VoidCallback onTap;
   final String tooltip;
 
-  /// The hover circle's width, and the glyph's.
-  static const _circle = 28.0, _glyph = 12.0;
+  static const _width = 32.0;
+
+  /// COSMIC's highlight under the pointer: a middle gray, a fifth opaque, which
+  /// shows on light and dark alike.
+  static const _highlight = Color(0x33636363);
 
   @override
   Widget build(BuildContext context) {
-    final look = Look.of(context);
-    final accent = look.colors.accent;
-    final radius = math.min(look.buttonRadius ?? _circle / 2, _circle / 2);
+    // As round as COSMIC's roundness setting makes it, up to a circle.
+    final radius = math.min(Look.of(context).buttonRadius ?? _width / 2, _width / 2);
     return Clickable(
       onTap: onTap,
       tooltip: tooltip,
       builder: (context, hovered, focused) => Container(
-        width: _circle,
-        height: _circle,
+        width: _width,
+        height: _width,
+        alignment: Alignment.center,
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(radius),
-          color: hovered || focused ? accent.withValues(alpha: 0.16) : null,
+          color: hovered || focused ? _highlight : null,
         ),
-        alignment: Alignment.center,
-        child: CustomPaint(size: const Size.square(_glyph), painter: _WindowGlyph(glyph, accent)),
+        child: CosmicIconView(icon, color: color),
       ),
     );
   }
-}
-
-class _WindowGlyph extends CustomPainter {
-  _WindowGlyph(this.glyph, this.color);
-
-  final _Glyph glyph;
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final pen = Paint()
-      ..color = color
-      ..strokeWidth = 1.5
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round
-      ..style = PaintingStyle.stroke;
-    final w = size.width, h = size.height;
-    switch (glyph) {
-      case _Glyph.minimize:
-        canvas.drawLine(Offset(w * 0.15, h / 2), Offset(w * 0.85, h / 2), pen);
-      case _Glyph.maximize:
-        // Two arrows pointing out to opposite corners.
-        _arrow(canvas, pen, from: Offset(w * 0.6, h * 0.4), to: Offset(w, 0), head: w * 0.4);
-        _arrow(canvas, pen, from: Offset(w * 0.4, h * 0.6), to: Offset(0, h), head: w * 0.4);
-      case _Glyph.restore:
-        // The same arrows, pointing in.
-        _arrow(canvas, pen, from: Offset(w, 0), to: Offset(w * 0.58, h * 0.42), head: w * 0.4);
-        _arrow(canvas, pen, from: Offset(0, h), to: Offset(w * 0.42, h * 0.58), head: w * 0.4);
-      case _Glyph.close:
-        canvas.drawLine(Offset(w * 0.1, h * 0.1), Offset(w * 0.9, h * 0.9), pen);
-        canvas.drawLine(Offset(w * 0.9, h * 0.1), Offset(w * 0.1, h * 0.9), pen);
-    }
-  }
-
-  /// A diagonal arrow from [from] to [to], its head two strokes along the
-  /// sides of the square it points into the corner of, [head] long.
-  void _arrow(
-    Canvas canvas,
-    Paint pen, {
-    required Offset from,
-    required Offset to,
-    required double head,
-  }) {
-    canvas.drawLine(from, to, pen);
-    final back = from - to;
-    final dx = back.dx.sign * head, dy = back.dy.sign * head;
-    canvas.drawPath(
-      Path()
-        ..moveTo(to.dx + dx, to.dy)
-        ..lineTo(to.dx, to.dy)
-        ..lineTo(to.dx, to.dy + dy),
-      pen,
-    );
-  }
-
-  @override
-  bool shouldRepaint(_WindowGlyph old) => old.glyph != glyph || old.color != color;
 }

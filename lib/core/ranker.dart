@@ -30,6 +30,11 @@ const minimumValues = 50, minimumOpened = 10;
 /// The most recent stretch of posts held out to check a fit before using it.
 const heldOutSpan = Duration(days: 14);
 
+/// Held-out ratings, and held-out posts opened and skipped, needed before the
+/// two fits are compared on them: fewer would pick between them by chance, and
+/// flip the choice from day to day.
+const minimumHeldOut = 10;
+
 /// The parts of a prediction, for saying why (the blog page's reasons).
 enum Term { blog, topic, similar, length, excerpt, series }
 
@@ -566,7 +571,7 @@ class _HeldOutScore {
       for (final v in heldOut)
         if (v.source == ValueSource.rated) v,
     ];
-    final ratings = rated.length < 5
+    final ratings = rated.length < minimumHeldOut
         ? null
         : spearman([for (final v in rated) predicted(v)], [for (final v in rated) v.value]);
     final opened = [
@@ -577,11 +582,13 @@ class _HeldOutScore {
       for (final v in heldOut)
         if (v.source == ValueSource.skipped) predicted(v),
     ];
-    final auc = opened.length < 3 || skipped.length < 3 ? null : areaUnderCurve(opened, skipped);
+    final auc = opened.length < minimumHeldOut || skipped.length < minimumHeldOut
+        ? null
+        : areaUnderCurve(opened, skipped);
     return _HeldOutScore(ratings, auc);
   }
 
-  /// Spearman's ρ on rated posts, or null with fewer than five.
+  /// Spearman's ρ on rated posts, or null with fewer than [minimumHeldOut].
   final double? ratings;
 
   /// The chance an opened post is predicted above a skipped one.

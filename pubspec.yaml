@@ -24,6 +24,9 @@ dev_dependencies:
 
 flutter:
   uses-material-design: false
+  # COSMIC's own window button icons. See README, Icons.
+  assets:
+    - assets/icons/cosmic/
   # Fonts split in two (basic Latin, and an "Ext" family for the rest) are
   # subsets; the others are the projects' own files, whole. See README, Fonts.
   fonts:

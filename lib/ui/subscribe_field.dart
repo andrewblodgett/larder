@@ -1,7 +1,8 @@
 /// The subscribe field, always in the top bar: paste the address of any page
 /// of a blog (a post, its home page, or its feed) and press Enter, or click
 /// Subscribe beside it. Larder finds the feed itself. A `larder://` link from
-/// the bookmarklet fills it in and looks, the same as pasting.
+/// the bookmarklet fills it in and looks, the same as pasting. While tabs need
+/// the room, only the word Subscribe shows, which opens the field.
 ///
 /// What happened shows as a note under the bar (see [SubscribeNote]), which
 /// a click anywhere puts away.
@@ -30,9 +31,16 @@ class SubscribeNote {
 const _noteLasts = Duration(seconds: 8);
 
 class SubscribeField extends StatefulWidget {
-  const SubscribeField({super.key, required this.app});
+  const SubscribeField({super.key, required this.app, required this.open, required this.showLink});
 
   final AppState app;
+
+  /// Whether the field itself shows, or is folded away.
+  final bool open;
+
+  /// Whether the word Subscribe shows (in the smallest windows, Ctrl+L and
+  /// the command palette still open the field).
+  final bool showLink;
 
   @override
   State<SubscribeField> createState() => _SubscribeFieldState();
@@ -74,7 +82,7 @@ class _SubscribeFieldState extends State<SubscribeField> {
     final address = _controller.text.trim();
     if (_busy) return;
     if (address.isEmpty) {
-      _app.subscribeFocus.requestFocus();
+      _app.openSubscribe();
       _say(
         const SubscribeNote(
           'Paste the address of any page of a blog: a post, its home page, or its feed.',
@@ -88,9 +96,15 @@ class _SubscribeFieldState extends State<SubscribeField> {
     try {
       final title = await _app.library.subscribe(address);
       _controller.clear();
+      _app.subscribeFocus.unfocus();
       outcome = SubscribeNote('Subscribed to $title.');
     } on DiscoveryError catch (error) {
       outcome = SubscribeNote(error.message);
+    } on Object catch (error) {
+      // Not a failure discovery expects, but the field must not be left
+      // looking forever.
+      debugPrint('subscribing to $address failed: $error');
+      outcome = SubscribeNote('Could not subscribe: $error');
     }
     if (!mounted) return;
     _say(outcome);
@@ -108,59 +122,69 @@ class _SubscribeFieldState extends State<SubscribeField> {
 
   @override
   Widget build(BuildContext context) {
-    final look = Look.of(context);
-    final colors = look.colors;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        SizedBox(
-          width: 240,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              border: Border(bottom: BorderSide(color: colors.rule)),
+    // One region, so that clicking the link does not first fold the field
+    // away by taking the keyboard from it.
+    return TextFieldTapRegion(
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (widget.open) ...[_field(Look.of(context)), const SizedBox(width: 10)],
+          if (widget.showLink)
+            TextLink(
+              'Subscribe',
+              onTap: _busy ? null : (widget.open ? _submit : _app.openSubscribe),
             ),
-            child: Padding(
-              padding: const EdgeInsets.only(bottom: 2),
-              child: Focus(
-                onKeyEvent: (node, event) {
-                  if (event is KeyDownEvent && event.logicalKey == LogicalKeyboardKey.escape) {
-                    _app.subscribeFocus.unfocus();
-                    _app.dismissSubscribeNote();
-                    return KeyEventResult.handled;
-                  }
-                  return KeyEventResult.ignored;
-                },
-                child: Stack(
-                  children: [
-                    if (_controller.text.isEmpty)
-                      IgnorePointer(
-                        child: Text(
-                          'Paste any page of a blog…',
-                          maxLines: 1,
-                          overflow: TextOverflow.clip,
-                          style: look.type.text.copyWith(color: colors.faint),
-                        ),
-                      ),
-                    EditableText(
-                      controller: _controller,
-                      focusNode: _app.subscribeFocus,
-                      style: look.type.text,
-                      cursorColor: colors.ink,
-                      backgroundCursorColor: colors.faint,
-                      selectionColor: colors.mark,
+        ],
+      ),
+    );
+  }
+
+  Widget _field(Look look) {
+    final colors = look.colors;
+    return SizedBox(
+      width: 240,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          border: Border(bottom: BorderSide(color: colors.rule)),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.only(bottom: 2),
+          child: Focus(
+            onKeyEvent: (node, event) {
+              if (event is KeyDownEvent && event.logicalKey == LogicalKeyboardKey.escape) {
+                _app.subscribeFocus.unfocus();
+                _app.dismissSubscribeNote();
+                return KeyEventResult.handled;
+              }
+              return KeyEventResult.ignored;
+            },
+            child: Stack(
+              children: [
+                if (_controller.text.isEmpty)
+                  IgnorePointer(
+                    child: Text(
+                      'Paste any page of a blog…',
                       maxLines: 1,
-                      onChanged: (_) => setState(() {}),
-                      onSubmitted: (_) => _submit(),
+                      overflow: TextOverflow.clip,
+                      style: look.type.text.copyWith(color: colors.faint),
                     ),
-                  ],
+                  ),
+                EditableText(
+                  controller: _controller,
+                  focusNode: _app.subscribeFocus,
+                  style: look.type.text,
+                  cursorColor: colors.ink,
+                  backgroundCursorColor: colors.faint,
+                  selectionColor: colors.mark,
+                  maxLines: 1,
+                  onChanged: (_) => setState(() {}),
+                  onSubmitted: (_) => _submit(),
                 ),
-              ),
+              ],
             ),
           ),
         ),
-        const SizedBox(width: 10),
-        TextLink('Subscribe', onTap: _busy ? null : _submit),
-      ],
+      ),
     );
   }
 }

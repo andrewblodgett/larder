@@ -4,11 +4,20 @@
 /// Each post has an unobserved value v between 0 and 1. A rating measures it
 /// almost exactly. Reading measures it roughly, through ẽ = a + w·(c, u, ℓ):
 /// how far you got (c), how long you spent against how long it should take
-/// (u), and how soon you opened it after it arrived (ℓ). The weights are
+/// (u), and how soon you picked it after you first saw it (ℓ). The weights are
 /// learned from posts you both read and rated, and how far off ẽ is on posts
 /// left out of the fit (σ_ẽ) says how much reading alone is worth. A post you
 /// saw on Home and never opened counts as a weak 0, weaker the less likely you
 /// were to have looked at its row.
+///
+/// Some of what you do says nothing about your taste, and is kept out:
+///
+///  * a [glance]: a misclick, or a tab passed on the way to another;
+///  * scrolling faster than anyone reads ([fastestReading]), such as jumping to
+///    the end: only what there was time to read counts as got through;
+///  * what you have not done *yet* ([settlesAfter]): a post seen an hour ago
+///    has not been passed over, nor one half read this morning abandoned;
+///  * posts put aside for later, in a tab behind or saved.
 library;
 
 import 'dart:convert';
@@ -26,6 +35,26 @@ const ratingVariance = (0.5 / 4.5) * (0.5 / 4.5) / 12;
 /// from [BehaviourModel.prior].
 const minimumRatedForFit = 10;
 
+/// Less active reading than this is a glance, which says nothing either way.
+const glance = Duration(seconds: 5);
+
+/// How many times faster than its estimate a post can still be being read
+/// rather than scrolled past.
+const fastestReading = 3.0;
+
+/// How long a post must be left alone before leaving it counts against it.
+const settlesAfter = Duration(days: 1);
+
+/// The shortest a post is taken to need, when judging the time you gave it:
+/// a two-line post or a comic is "read" within seconds, whatever you thought.
+const _shortestReading = Duration(seconds: 30);
+
+/// How unsure not opening a post leaves its value, if you surely looked at its
+/// row: twice reading's variance before any ratings, since people leave good
+/// posts too, for want of time. It does not shrink as ratings show what your
+/// reading means: they say nothing about posts you did not open.
+const skipVariance = 2 * 0.25 * 0.25;
+
 /// Stars to the 0 to 1 scale: half a star is 0, five stars is 1.
 double starsToValue(double stars) => (stars - 0.5) / 4.5;
 
@@ -36,23 +65,25 @@ double valueToStars(double value) => ((value.clamp(0.0, 1.0) * 4.5 + 0.5) * 2).r
 class Behaviour {
   const Behaviour(this.completion, this.dwell, this.eagerness);
 
-  /// c: the farthest you got through it.
+  /// c: how much of it you got through, as far as you had time to.
   final double completion;
 
   /// u: active time over the read time estimate, capped at 1.5 and scaled to 1.
   final double dwell;
 
-  /// ℓ = exp(−Δ/τ), Δ the time from Larder first seeing it to your opening it.
+  /// ℓ = exp(−Δ/τ), Δ the time from your first seeing it on Home to your
+  /// picking it (or from Larder first having it, for one never seen there).
   final double eagerness;
 
   static Behaviour of(PostHistory post, ReadTimeModel readTime, Duration tau) {
-    final expected = readTime.estimate(words: post.words, counts: post.counts, blogId: post.blogId);
-    final ratio = expected.inMilliseconds <= 0
-        ? 0.0
-        : post.activeTime.inMilliseconds / expected.inMilliseconds;
-    final wait = post.firstOpen!.difference(post.firstSeen);
+    final estimate = readTime.estimate(words: post.words, counts: post.counts, blogId: post.blogId);
+    final expected = math.max(estimate.inMilliseconds, _shortestReading.inMilliseconds);
+    final ratio = post.activeTime.inMilliseconds / expected;
+    final completion = math.min(post.depth.clamp(0.0, 1.0), ratio * fastestReading);
+    final from = post.showings.firstOrNull?.at ?? post.firstSeen;
+    final wait = post.firstPicked!.difference(from);
     final waitInTaus = math.max(0, wait.inMinutes) / tau.inMinutes;
-    return Behaviour(post.depth.clamp(0.0, 1.0), math.min(ratio, 1.5) / 1.5, math.exp(-waitInTaus));
+    return Behaviour(completion, math.min(ratio, 1.5) / 1.5, math.exp(-waitInTaus));
   }
 
   Vector get row => [1, completion, dwell, eagerness];
@@ -83,7 +114,10 @@ class BehaviourModel {
   /// The eagerness time scale.
   final Duration tau;
 
-  /// σ_ẽ²: the mean squared leave-one-out error predicting ratings.
+  /// σ_ẽ²: the mean squared leave-one-out error predicting ratings, averaged
+  /// with [prior]'s as if that were [minimumRatedForFit] ratings more. A few
+  /// ratings, mostly of posts you liked and finished, agree with each other
+  /// far better than reading in general agrees with taste.
   final double variance;
 
   /// How many rated posts it was fitted on (0 for the prior).
@@ -97,7 +131,7 @@ class BehaviourModel {
   static BehaviourModel fit(List<PostHistory> history, ReadTimeModel readTime) {
     final rated = [
       for (final post in history)
-        if (post.stars != null && post.firstOpen != null) post,
+        if (post.stars != null && post.firstOpen != null && post.activeTime >= glance) post,
     ];
     if (rated.length < minimumRatedForFit) return prior;
     final targets = [for (final post in rated) starsToValue(post.stars!)];
@@ -159,7 +193,8 @@ class BehaviourModel {
     return BehaviourModel(
       weights: [for (var j = 0; j < size; j++) prior.weights[j] + change[j]],
       tau: tau,
-      variance: squared / rows.length,
+      variance:
+          (squared + minimumRatedForFit * prior.variance) / (rows.length + minimumRatedForFit),
       rated: rows.length,
     );
   }
@@ -185,7 +220,8 @@ class BehaviourModel {
 /// How likely you were to look at a row on Home, by its place: the
 /// click-through rate at that place relative to the top row's, pooled over
 /// every visit (a position-bias model: what is lower down is opened less
-/// because it is looked at less). Places are pooled into widening bands, and
+/// because it is looked at less). A post shown on five visits and picked on the
+/// fifth was picked once, not five times. Places are pooled into widening bands, and
 /// each band's rate is pulled toward the overall rate when it has few rows.
 class Examination {
   const Examination(this._byBand);
@@ -213,11 +249,10 @@ class Examination {
     final shown = List<double>.filled(_bandStarts.length, 0);
     final opened = List<double>.filled(_bandStarts.length, 0);
     for (final post in history) {
-      for (final impression in post.impressions) {
-        final band = _bandStarts.lastIndexWhere((start) => impression.place >= start);
+      for (final showing in post.showings) {
+        final band = _bandStarts.lastIndexWhere((start) => showing.place >= start);
         shown[band]++;
-        final open = post.firstOpen;
-        if (open != null && !open.isBefore(impression.at)) opened[band]++;
+        if (showing.picked) opened[band]++;
       }
     }
     final allShown = shown.fold(0.0, (a, b) => a + b);
@@ -260,44 +295,68 @@ class LatentValue {
 
 enum ValueSource { rated, read, skipped }
 
-/// v̂ and Var(v̂) for every post there is evidence about: the inverse-variance
-/// weighted average of a rating and of what reading says; for a post seen and
-/// never opened, 0 with variance σ_ẽ² over the chance you looked at it.
+/// v̂ and Var(v̂) for every post there is evidence about at [now]: the
+/// inverse-variance weighted average of a rating and of what reading says; for
+/// a post seen and never opened, 0 with variance [skipVariance] over the chance
+/// you looked at it.
 List<LatentValue> latentValues(
   List<PostHistory> history,
   BehaviourModel behaviour,
   Examination examination,
-  ReadTimeModel readTime,
-) {
-  final values = <LatentValue>[];
-  for (final post in history) {
-    final stars = post.stars;
-    if (post.firstOpen != null) {
-      final reading = behaviour.estimate(Behaviour.of(post, readTime, behaviour.tau));
-      if (stars == null) {
-        values.add(_value(post, reading, behaviour.variance, ValueSource.read));
-      } else {
-        final precision = 1 / ratingVariance + 1 / behaviour.variance;
-        final mean =
-            (starsToValue(stars) / ratingVariance + reading / behaviour.variance) / precision;
-        values.add(_value(post, mean, 1 / precision, ValueSource.rated));
-      }
-    } else if (stars != null) {
-      values.add(_value(post, starsToValue(stars), ratingVariance, ValueSource.rated));
-    } else if (post.impressions.isNotEmpty) {
-      // The chance you looked at least once, over every time it was shown.
-      var missed = 1.0;
-      for (final impression in post.impressions) {
-        missed *= 1 - examination.at(impression.place);
-      }
-      final looked = 1 - missed;
-      if (looked > 0) {
-        values.add(_value(post, 0, behaviour.variance / looked, ValueSource.skipped));
-      }
-    }
+  ReadTimeModel readTime, {
+  required DateTime now,
+}) => [
+  for (final post in history)
+    ?_rated(post, behaviour, readTime) ??
+        _read(post, behaviour, readTime, now) ??
+        _skipped(post, examination, now),
+];
+
+LatentValue? _rated(PostHistory post, BehaviourModel behaviour, ReadTimeModel readTime) {
+  final stars = post.stars;
+  if (stars == null) return null;
+  final rating = starsToValue(stars);
+  if (post.firstOpen == null || post.activeTime < glance) {
+    return _value(post, rating, ratingVariance, ValueSource.rated);
   }
-  return values;
+  final reading = behaviour.estimate(Behaviour.of(post, readTime, behaviour.tau));
+  final precision = 1 / ratingVariance + 1 / behaviour.variance;
+  final mean = (rating / ratingVariance + reading / behaviour.variance) / precision;
+  return _value(post, mean, 1 / precision, ValueSource.rated);
 }
+
+/// What reading [post] says; null if it was never opened, only glanced at, or
+/// may yet be read on.
+LatentValue? _read(
+  PostHistory post,
+  BehaviourModel behaviour,
+  ReadTimeModel readTime,
+  DateTime now,
+) {
+  final opened = post.firstOpen;
+  if (opened == null || post.activeTime < glance) return null;
+  final finished = post.depth >= readTimeThrough;
+  final settled = !post.saved && _hasSettled(post.lastReading ?? opened, now);
+  if (!finished && !settled) return null;
+  final reading = behaviour.estimate(Behaviour.of(post, readTime, behaviour.tau));
+  return _value(post, reading, behaviour.variance, ValueSource.read);
+}
+
+/// What not opening [post] says; null if you did pick it, it was never on
+/// screen, or you may yet open it.
+LatentValue? _skipped(PostHistory post, Examination examination, DateTime now) {
+  if (post.firstPicked != null || post.saved || post.impressions.isEmpty) return null;
+  if (!_hasSettled(post.impressions.first.at, now)) return null;
+  // The chance you looked at least once, over every time it was shown.
+  var missed = 1.0;
+  for (final impression in post.impressions) {
+    missed *= 1 - examination.at(impression.place);
+  }
+  final looked = 1 - missed;
+  return looked > 0 ? _value(post, 0, skipVariance / looked, ValueSource.skipped) : null;
+}
+
+bool _hasSettled(DateTime since, DateTime now) => now.difference(since) >= settlesAfter;
 
 LatentValue _value(PostHistory post, double value, double variance, ValueSource source) =>
     LatentValue(

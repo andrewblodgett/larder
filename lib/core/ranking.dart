@@ -42,7 +42,7 @@ class Ranking {
   }) {
     final behaviour = BehaviourModel.fit(history, readTime);
     final examination = Examination.fit(history);
-    final values = latentValues(history, behaviour, examination, readTime);
+    final values = latentValues(history, behaviour, examination, readTime, now: now);
     final fitted = Ranker.fit(values, posts, now: now);
     if (fitted == null) return null;
     final facts = {for (final post in posts) post.id: post};
@@ -70,7 +70,21 @@ class Ranking {
   static double _claim(double value, Duration age, Duration tau) =>
       value.clamp(0.01, 1.0) * math.exp(-math.max(0, age.inMinutes) / tau.inMinutes);
 
-  /// τ_home, from a short grid: the value under which the posts you opened
+  /// τ_home before enough showings say otherwise.
+  static const _usualHomeTau = Duration(days: 7);
+
+  /// Showings needed of posts you picked, and of posts you did not, before
+  /// τ_home is chosen from them.
+  static const _minimumShowings = 20;
+
+  /// How much better than the usual τ_home another must do to be used: less
+  /// is within what chance does to a few dozen showings.
+  static const _clearlyBetter = 0.02;
+
+  /// The most recent showings τ_home is chosen from.
+  static const _recentShowings = 3000;
+
+  /// τ_home, from a short grid: the value under which the posts you picked
   /// from Home had the strongest claim when they were shown, against those
   /// you passed over (area under the curve, over the most recent showings).
   static ({Duration tau, double? score}) _chooseHomeTau(
@@ -78,38 +92,39 @@ class Ranking {
     Map<int, PostFacts> facts,
     Prediction Function(int) predict,
   ) {
-    final shown = <({int post, Duration age, bool opened})>[];
-    for (final post in history) {
-      if (!facts.containsKey(post.postId)) continue;
-      for (final impression in post.impressions) {
-        final open = post.firstOpen;
-        shown.add((
-          post: post.postId,
-          age: impression.at.difference(post.published),
-          opened: open != null && !open.isBefore(impression.at),
-        ));
-      }
+    final shown = [
+      for (final post in history)
+        if (facts.containsKey(post.postId))
+          for (final showing in post.showings)
+            (
+              post: post.postId,
+              at: showing.at,
+              age: showing.at.difference(post.published),
+              picked: showing.picked,
+            ),
+    ]..sort((a, b) => b.at.compareTo(a.at));
+    final recent = shown.take(_recentShowings);
+    final picked = [
+      for (final s in recent)
+        if (s.picked) (value: predict(s.post).mean, age: s.age),
+    ];
+    final passed = [
+      for (final s in recent)
+        if (!s.picked) (value: predict(s.post).mean, age: s.age),
+    ];
+    if (picked.length < _minimumShowings || passed.length < _minimumShowings) {
+      return (tau: _usualHomeTau, score: null);
     }
-    const fallback = Duration(days: 7);
-    final opened = shown.where((s) => s.opened).length;
-    if (opened < 5 || shown.length - opened < 5) return (tau: fallback, score: null);
-    final recent = shown.length > 3000 ? shown.sublist(shown.length - 3000) : shown;
-    ({Duration tau, double? score}) best = (tau: fallback, score: null);
-    for (final days in const [1, 3, 7, 14, 30, 90]) {
+    double scoreOf(Duration tau) => areaUnderCurve(
+      [for (final s in picked) _claim(s.value, s.age, tau)],
+      [for (final s in passed) _claim(s.value, s.age, tau)],
+    );
+    final usual = scoreOf(_usualHomeTau);
+    var best = (tau: _usualHomeTau, score: usual);
+    for (final days in const [1, 3, 14, 30, 90]) {
       final tau = Duration(days: days);
-      double claimOf(({int post, Duration age, bool opened}) s) =>
-          _claim(predict(s.post).mean, s.age, tau);
-      final score = areaUnderCurve(
-        [
-          for (final s in recent)
-            if (s.opened) claimOf(s),
-        ],
-        [
-          for (final s in recent)
-            if (!s.opened) claimOf(s),
-        ],
-      );
-      if (best.score == null || score > best.score!) best = (tau: tau, score: score);
+      final score = scoreOf(tau);
+      if (score > usual + _clearlyBetter && score > best.score) best = (tau: tau, score: score);
     }
     return best;
   }

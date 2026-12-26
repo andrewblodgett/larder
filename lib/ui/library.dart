@@ -139,6 +139,10 @@ class Library extends ChangeNotifier {
   List<Post> _home = const [];
   List<int> _homeIds = const [];
 
+  /// What the ranker's draw for this visit to Home starts from, so taking the
+  /// order again within the visit moves only what has changed.
+  int _homeSeed = 0;
+
   /// When Home's order was last taken.
   DateTime _homeTakenAt = DateTime.now();
 
@@ -223,14 +227,16 @@ class Library extends ChangeNotifier {
     _timer ??= Timer.periodic(_checkEvery, (_) => refresh());
   }
 
-  Future<void> refresh() async {
+  /// Checks the blogs: with [evenBackingOff], also those being left alone for
+  /// a while after failing.
+  Future<void> refresh({bool evenBackingOff = false}) async {
     if (_refreshing) return;
     _refreshing = true;
     notifyListeners();
     try {
       // Many blogs answer within moments of each other: the lists are read
       // again at most a few times a second, not once for every blog.
-      await _refresher.refreshAll(onProgress: _reloadSoon);
+      await _refresher.refreshAll(evenBackingOff: evenBackingOff, onProgress: _reloadSoon);
     } finally {
       _refreshing = false;
       // Home's order is taken again once, when the app has caught up on what
@@ -585,7 +591,10 @@ class Library extends ChangeNotifier {
   void _takeHomeOrder({bool newVisit = true}) {
     final now = DateTime.now();
     _homeTakenAt = now;
-    if (newVisit) _seenInThisOrder.clear();
+    if (newVisit) {
+      _seenInThisOrder.clear();
+      _homeSeed = now.millisecondsSinceEpoch;
+    }
     final posts = store.postsWithIds(store.unreadSince(now.subtract(_homeReach)));
     final levels = {for (final blog in store.blogs()) blog.id: blog.level};
     final ranking = _ranking;
@@ -611,13 +620,7 @@ class Library extends ChangeNotifier {
   ) async {
     final facts = store.postFacts(model: _modelName, ids: [for (final post in posts) post.id]);
     final ages = {for (final post in posts) post.id: now.difference(post.published)};
-    final ids = await _drawHomeInBackground(
-      ranking,
-      facts,
-      ages,
-      levels,
-      now.millisecondsSinceEpoch,
-    );
+    final ids = await _drawHomeInBackground(ranking, facts, ages, levels, _homeSeed);
     // A newer take may have finished first.
     if (_disposed || _homeTakenAt != now) return;
     _homeIds = ids;
@@ -670,15 +673,18 @@ class Library extends ChangeNotifier {
 
   void setLevel(int blogId, Level level) {
     store.setLevel(blogId, level);
+    // Home takes it in at once: you are on another page as you set it.
+    _takeHomeOrder(newVisit: false);
     _reload();
   }
 
   /// Records that [post]'s row was seen on Home, in [place] (0 at the top).
   /// Once per post for each visit (the app opening, or coming back to Home
   /// after its order was retaken): a post seen again in the same visit adds
-  /// nothing new about how its place draws the eye.
+  /// nothing new about how its place draws the eye. Nor does a post you have
+  /// read already, dimmed in its old place.
   void markSeen(Post post, int place) {
-    if (_disposed || !_seenInThisOrder.add(post.id)) return;
+    if (_disposed || post.read || !_seenInThisOrder.add(post.id)) return;
     store.recordImpression(post.id, place);
   }
 
@@ -688,6 +694,9 @@ class Library extends ChangeNotifier {
   /// may have gained or lost the post. After the frame, since the reader
   /// leaves in the middle of one.
   void leftPost() => Future.microtask(_reload);
+
+  /// Records that [post] was put in a tab behind, to look at later.
+  void markQueued(Post post) => store.recordQueued(post.id);
 
   /// Records that [post] was opened, and unless [read] is false, that it
   /// counts as read (see Behaviour.markRead).

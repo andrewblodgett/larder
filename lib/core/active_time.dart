@@ -5,7 +5,12 @@
 library;
 
 class ActiveClock {
-  ActiveClock({required DateTime now, this._focused = true}) : _lastInput = now, _countedTo = now;
+  /// Starts at [now]. [attended] says you are there: you just opened what is
+  /// being timed. If not (a tab put back as Larder starts), time counts from
+  /// your first input.
+  ActiveClock({required DateTime now, this._focused = true, bool attended = true})
+    : _lastInput = attended ? now : now.subtract(idleAfter),
+      _countedTo = now;
 
   /// How long after your last input time stops counting.
   static const idleAfter = Duration(seconds: 30);

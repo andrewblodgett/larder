@@ -104,6 +104,23 @@ void main() {
       expect(article.html, isNull);
     });
 
+    test('a comic, all picture, is not replaced by the small print of its page', () {
+      const comic = '<img src="https://imgs.example/comics/sky.png" title="Far away." alt="Sky" />';
+      String page(String around) =>
+          '<html><body><div id="comic"><img src="//imgs.example/comics/sky.png"></div>'
+          '<div id="bottom">$around${_prose(6, topic: 'licenses')}</div></body></html>';
+      expect(extractArticle(page(''), _url, feedHtml: comic).outcome, ArticleOutcome.nothingMore);
+      expect(
+        extractArticle(
+          page('<img src="//imgs.example/comics/sky.png">'),
+          _url,
+          feedHtml: comic,
+        ).outcome,
+        ArticleOutcome.whole,
+        reason: 'text around the same picture does continue it',
+      );
+    });
+
     test('a short post that the feed already had whole is left alone', () {
       final feed = _prose(3);
       final page = '<html><body><article>${_prose(3)}</article></body></html>';

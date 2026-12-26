@@ -78,6 +78,7 @@ void main() {
     test('nonsense is refused with a reason', () {
       expect(() => normalizeAddress('dyn'), throwsA(isA<DiscoveryError>()));
       expect(() => normalizeAddress(''), throwsA(isA<DiscoveryError>()));
+      expect(() => normalizeAddress('ftp://example.com/feed'), throwsA(isA<DiscoveryError>()));
     });
   });
 }

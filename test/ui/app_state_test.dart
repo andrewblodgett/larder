@@ -263,6 +263,15 @@ void main() {
       expect(read(), isTrue);
     });
 
+    test('a tab opened behind is noted as put aside; one opened in front is not', () {
+      app.openPost(posts[0], inBackground: true);
+      app.openPost(posts[1]);
+      final history = {for (final h in app.library.store.histories()) h.postId: h};
+      expect(history[posts[0].id]!.firstQueued, isNotNull);
+      expect(history[posts[0].id]!.firstOpen, isNull);
+      expect(history[posts[1].id]!.firstQueued, isNull);
+    });
+
     test('the tabs are saved and come back, without counting as opened again', () async {
       final folder = Directory.systemTemp.createTempSync('larder_session');
       addTearDown(() => folder.deleteSync(recursive: true));
@@ -285,7 +294,9 @@ void main() {
       final after = withFile()..restoreTabs();
       expect([for (final post in after.tabs) post.id], [posts[0].id, posts[1].id]);
       expect(after.reading?.id, posts[0].id);
+      expect(after.readingRestored, isTrue);
       after.openPost(posts[1]);
+      expect(after.readingRestored, isFalse);
       expect(app.library.store.postsWithIds([posts[1].id]).single.read, isTrue);
     });
 
@@ -299,11 +310,18 @@ void main() {
       expect(app.library.store.postsWithIds([posts[0].id]).single.read, isTrue);
     });
 
-    test('a top bar set to stay never fades', () async {
-      await app.changeSettings(const Settings(behaviour: Behaviour(fadeTopBar: false)));
+    test('the top bar fades only when set to, and not from under the pointer', () async {
       app.openPost(posts[0]);
       app.hideChrome();
       expect(app.chromeHidden, isFalse);
+
+      await app.changeSettings(const Settings(behaviour: Behaviour(fadeTopBar: true)));
+      app.pointerOnTopBar = true;
+      app.hideChrome();
+      expect(app.chromeHidden, isFalse);
+      app.pointerOnTopBar = false;
+      app.hideChrome();
+      expect(app.chromeHidden, isTrue);
     });
 
     test('set to start with no tabs, the saved ones are left closed', () async {

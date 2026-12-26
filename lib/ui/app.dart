@@ -71,10 +71,14 @@ class _Content extends StatelessWidget {
     onKeyEvent: (node, event) => app.onKey(event),
     child: WindowFrame(
       window: app.window,
-      // Moving the mouse brings back the top bar, if reading faded it.
+      // Moving the mouse brings back the top bar, if reading faded it, and
+      // it stays while the mouse is on it.
       child: Listener(
         behavior: HitTestBehavior.translucent,
-        onPointerHover: (_) => app.showChrome(),
+        onPointerHover: (event) {
+          app.pointerOnTopBar = event.localPosition.dy < topBarHeight;
+          app.showChrome();
+        },
         // A click anywhere puts away the note under the subscribe field.
         onPointerDown: (_) => app.dismissSubscribeNote(),
         child: ListenableBuilder(

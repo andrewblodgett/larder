@@ -1,8 +1,9 @@
 /// Reading one post.
 ///
 /// The post's HTML becomes a [Document] on a background isolate, then is
-/// drawn in the reading column. Around it, as little as possible: the top bar
-/// fades away as you scroll and comes back when the mouse moves.
+/// drawn in the reading column. The top bar, with your tabs, stays over it; a
+/// setting has it fade away as you read on, and come back when the mouse moves
+/// or you scroll up.
 ///
 /// It remembers where you stopped: the block at the top of the window and how
 /// far into it, saved a moment after you stop scrolling and when you leave,
@@ -29,11 +30,13 @@ import '../../core/document.dart';
 import '../../core/from_html.dart';
 import '../../core/settings.dart';
 import '../../core/store.dart';
+import '../../core/value.dart' show glance;
 import '../../platform/picture_cache.dart';
 import '../../platform/places.dart';
 import '../app_state.dart';
 import '../column.dart';
 import '../look.dart';
+import '../top_bar.dart' show topBarHeight;
 import '../typography.dart';
 import '../widgets.dart';
 import 'blocks.dart';
@@ -118,7 +121,8 @@ class _ReaderPageState extends State<ReaderPage> {
   void initState() {
     super.initState();
     _focus.requestFocus();
-    _session = ReadingSession(_store, widget.post.id)..onTick = _tick;
+    _session = ReadingSession(_store, widget.post.id, attended: !widget.app.readingRestored)
+      ..onTick = _tick;
     _stars = _store.rating(widget.post.id);
     if (widget.app.settings.behaviour.markRead == MarkRead.afterReading && !widget.post.read) {
       _readTimer = Timer.periodic(const Duration(seconds: 1), (_) => _checkRead());
@@ -132,10 +136,15 @@ class _ReaderPageState extends State<ReaderPage> {
     widget.app.library.markRead(widget.post);
   }
 
+  /// Measures the depth once the post has been up for longer than a glance,
+  /// for one short enough to read without scrolling.
+  Timer? _firstLook;
+
   Future<void> _load() async {
     if (!await _show()) return;
     _held = _store.position(widget.post.id);
     WidgetsBinding.instance.addPostFrameCallback((_) => _returnToHeld());
+    _firstLook = Timer(glance, _measureDepth);
     await _fetchRest();
   }
 
@@ -182,6 +191,7 @@ class _ReaderPageState extends State<ReaderPage> {
   void dispose() {
     _saveTimer?.cancel();
     _readTimer?.cancel();
+    _firstLook?.cancel();
     _writePosition();
     _session.end();
     // After the session's last save, so the fit and Continue see this reading.
@@ -262,18 +272,27 @@ class _ReaderPageState extends State<ReaderPage> {
 
   /// Every [ReadingSession.saveEvery]: measure the depth and save.
   void _tick() {
+    _measureDepth();
+    _session.save();
+  }
+
+  void _measureDepth() {
     final depth = _depth();
     if (depth != null) _session.reached(depth);
-    _session.save();
+  }
+
+  /// Reading on, the top bar gets out of the way (if set to); going back up,
+  /// it returns. The page moving by itself, to where you stopped, is neither.
+  void _fadeTopBar(double scrolledBy) {
+    if (_held != null) return;
+    if (scrolledBy > 0) widget.app.hideChrome();
+    if (scrolledBy < 0) widget.app.showChrome();
   }
 
   void _scrolled() {
     // Only your own scrolling measures how far you got: the page's first
     // layout, with pictures not yet in, is shorter than the real thing.
-    if (_held == null && _touchedSinceOpening) {
-      final depth = _depth();
-      if (depth != null) _session.reached(depth);
-    }
+    if (_held == null && _touchedSinceOpening) _measureDepth();
     _position = _held ?? _currentPosition() ?? _position;
     _saveTimer?.cancel();
     _saveTimer = Timer(const Duration(seconds: 1), _writePosition);
@@ -290,7 +309,7 @@ class _ReaderPageState extends State<ReaderPage> {
     final box = _blockBox(index);
     if (box == null || !_scroll.hasClients) return;
     _scroll.animateTo(
-      (box.top - 24).clamp(0, _scroll.position.maxScrollExtent),
+      (box.top - topBarHeight - 16).clamp(0, _scroll.position.maxScrollExtent),
       duration: const Duration(milliseconds: 280),
       curve: Curves.easeOutCubic,
     );
@@ -404,7 +423,8 @@ class _ReaderPageState extends State<ReaderPage> {
     }
     // The page is hidden behind a full-window picture: nothing to scroll.
     if (_fullPicture != null || !_scroll.hasClients) return KeyEventResult.ignored;
-    final page = _scroll.position.viewportDimension * 0.88;
+    // What the top bar leaves in view, less a line or two to keep your place.
+    final page = (_scroll.position.viewportDimension - topBarHeight) * 0.92;
     final shift = keyboard.isShiftPressed;
     final double? by = switch (key) {
       LogicalKeyboardKey.space => shift ? -page : page,
@@ -420,7 +440,6 @@ class _ReaderPageState extends State<ReaderPage> {
     _letGo();
     final position = _scroll.position;
     final target = (position.pixels + by).clamp(0.0, position.maxScrollExtent);
-    widget.app.hideChrome();
     _scroll.animateTo(target, duration: const Duration(milliseconds: 160), curve: Curves.easeOut);
     return KeyEventResult.handled;
   }
@@ -489,7 +508,7 @@ class _ReaderPageState extends State<ReaderPage> {
       onNotification: (notification) {
         // Only the page's own scrolling, not a table or code block's.
         if (notification.depth == 0 && notification is ScrollUpdateNotification) {
-          widget.app.hideChrome();
+          _fadeTopBar(notification.scrollDelta ?? 0);
           // A footnote's popover would stay put while its mark moved away.
           _closeNote();
           _scrolled();

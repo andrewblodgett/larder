@@ -76,6 +76,26 @@ void main() {
     web.requests.clear();
     await refresher.refreshAll(now: now.add(const Duration(minutes: 10)));
     expect(web.requests, isEmpty);
+
+    // Unless you ask.
+    await refresher.refreshAll(now: now.add(const Duration(minutes: 10)), evenBackingOff: true);
+    expect(web.requests, ['/feed']);
+  });
+
+  test('being offline is not held against the blogs', () async {
+    web.pages['/feed'] = ('application/rss+xml', rssFeed('Alice', []));
+    await subscribe('/feed');
+    await web.close();
+    // A new fetcher, with no connection left open from subscribing.
+    final offline = Fetcher();
+    addTearDown(offline.close);
+    final refresher = Refresher(store, offline);
+    final summary = await refresher.refreshAll(now: now);
+    expect(summary.failed, 1);
+
+    // The next check, back online, asks again rather than backing off.
+    expect(store.feedStates().single.failures, 0);
+    expect(store.feedStates().single.retryAfter, isNull);
   });
 
   test('a permanently moved feed is followed for good; a temporary move is not', () async {

@@ -60,6 +60,7 @@ class AppState extends ChangeNotifier {
     library
       ..checkEvery = settings.checkEvery
       ..homeReach = settings.lists.homeReach;
+    subscribeFocus.addListener(_subscribeFocusChanged);
   }
 
   final Library library;
@@ -129,10 +130,15 @@ class AppState extends ChangeNotifier {
   /// null not to save them (tests).
   final File? sessionFile;
 
-  /// Whether the top bar and scrollbar have faded out (while reading, after
-  /// you scroll; moving the mouse brings them back).
+  /// Whether the top bar and scrollbar have faded out (while reading, with
+  /// the setting for it, once you scroll down; moving the mouse or scrolling
+  /// up brings them back).
   bool get chromeHidden => _chromeHidden;
   bool _chromeHidden = false;
+
+  /// Whether the pointer is on the top bar, which then does not fade: a page
+  /// still gliding from a flick would take the tabs away as you reach for one.
+  bool pointerOnTopBar = false;
 
   /// The tab showing (or, under a blog's page, the tab it was opened from).
   LarderPage get page => _page;
@@ -204,6 +210,7 @@ class AppState extends ChangeNotifier {
       final active = _reading == null ? -1 : _tabs.indexWhere((open) => open.id == _reading!.id);
       _tabs.insert(active < 0 ? _tabs.length : active + 1, post);
       _notLookedAt.add(post.id);
+      if (inBackground) library.markQueued(post);
     }
     _sheet = null;
     if (!inBackground) _activate(tab);
@@ -211,8 +218,14 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Whether the post showing was put back as Larder started, rather than
+  /// opened by you: it is not being read until you do something.
+  bool get readingRestored => _readingRestored;
+  bool _readingRestored = false;
+
   void _activate(Post post) {
     _reading = post;
+    _readingRestored = false;
     _readingSaved = library.isSaved(post);
     _chromeHidden = false;
     if (_notLookedAt.remove(post.id)) {
@@ -303,7 +316,10 @@ class AppState extends ChangeNotifier {
       ..clear()
       ..addAll(session.notLookedAt.where(open.contains));
     final active = _tabs.where((post) => post.id == session.active).firstOrNull;
-    if (active != null) _activate(active);
+    if (active != null) {
+      _activate(active);
+      _readingRestored = true;
+    }
     notifyListeners();
   }
 
@@ -353,6 +369,7 @@ class AppState extends ChangeNotifier {
 
   void hideChrome() {
     if (_chromeHidden || _reading == null || !_settings.behaviour.fadeTopBar) return;
+    if (pointerOnTopBar) return;
     _chromeHidden = true;
     notifyListeners();
   }
@@ -362,6 +379,10 @@ class AppState extends ChangeNotifier {
     _chromeHidden = false;
     notifyListeners();
   }
+
+  /// Checks every blog because you asked, even one being left alone for a
+  /// while after failing.
+  void checkBlogsNow() => unawaited(library.refresh(evenBackingOff: true));
 
   /// An address a `larder://subscribe` link brought, waiting for the
   /// subscribe field to look it up (it sets this back to null when it does).
@@ -393,8 +414,20 @@ class AppState extends ChangeNotifier {
     subscribeNote.value = null;
   }
 
-  /// Moves the keyboard to the subscribe field (Ctrl+L).
+  /// Whether you are at the subscribe field, which may otherwise be folded
+  /// away to leave room for tabs (see top_bar.dart).
+  bool get subscribing => _subscribing;
+  bool _subscribing = false;
+
+  void _subscribeFocusChanged() {
+    if (subscribeFocus.hasFocus == _subscribing) return;
+    _subscribing = subscribeFocus.hasFocus;
+    notifyListeners();
+  }
+
+  /// Moves the keyboard to the subscribe field (Ctrl+L), unfolding it.
   void openSubscribe() {
+    _subscribing = true;
     _sheet = null;
     showChrome();
     notifyListeners();

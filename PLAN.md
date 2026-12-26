@@ -25,9 +25,9 @@ The six laws from the essay, as they apply here:
 
 Minimalist, like the journal. Chrome shows up only when you reach for it:
 
-- **One quiet top bar** with the tab names in small text. While you read, it fades
-  out along with the scrollbar and everything else except the column of text, and
-  moving the mouse brings it back (same behavior as the journal's Write page).
+- **One quiet top bar** with the tab names in small text. It stays while you read,
+  so your tabs are always in reach. (It used to fade as you scrolled, like the
+  journal's Write page; that is now a setting, off by default.)
 - **No buttons where a key will do.** Every action is in the command palette and has
   a shortcut; visible controls are kept to the few you'd use with the mouse anyway.
 - **No badges, dots, counters, banners or toasts.** Refreshing happens silently. An
@@ -137,14 +137,17 @@ star rating.
 
 ### Signals for each opened post
 
-- **Completion** c ∈ [0, 1]: maximum scroll depth through the article body.
+- **Completion** c ∈ [0, 1]: maximum scroll depth through the article body, but no
+  more than 3 × t_active / t̂, so jumping to the end does not count as reading it.
 - **Dwell** u = min(t_active / t̂, 1.5) / 1.5, where t̂ is the post's data-driven read
   time estimate (§6). t_active only counts while the window has focus and you've
   scrolled or moved the mouse in the last 30 s, so a post left open over lunch
-  doesn't score as fascinating.
-- **Eagerness** ℓ = exp(−Δ/τ). Δ is measured from the first app session *after*
-  publication, not from the publish time. Otherwise it measures how often you open
-  the app, not how badly you wanted the post. τ is learned (below).
+  doesn't score as fascinating. t̂ is at least 30 s here: a two-line post read in
+  6 s says little.
+- **Eagerness** ℓ = exp(−Δ/τ). Δ runs from when you first saw the post on Home (or,
+  not having seen it there, from when Larder first had it) to when you opened it or
+  put it in a tab for later. Otherwise it measures how often you open the app, not
+  how badly you wanted the post. τ is learned (below).
 - **Rating** (optional) r ∈ {0.5, 1, …, 5}, normalized to s = (r − 0.5) / 4.5.
 
 ### What the model learns from: one latent value per post
@@ -175,7 +178,20 @@ sensible defaults (0.45, 0.35, 0.20) and everything still works.
 **Seen but never opened:** v̂ = 0, with weight proportional to how likely you were to
 have looked at that row. That probability is also estimated from data: the
 click-through rate by row position, pooled across sessions. Without these weak
-negatives the model only learns from posts you clicked, which biases it.
+negatives the model only learns from posts you clicked, which biases it. Their
+variance, at a row you surely looked at, is twice σ_ẽ²'s default and fixed: how well
+your reading predicts your ratings says nothing about what a skip means.
+
+**What is left out as noise:**
+
+- A visit under 5 s (a misclick) is no evidence, unless you rated the post.
+- A skip, or a post left unfinished, counts only a day later: until then you may
+  yet come back to it. A post you saved or put in a tab behind was not skipped.
+- σ_ẽ² is pooled with its default as if from ten more ratings, so that a dozen
+  ratings that happen to line up do not make reading look near certain.
+- A row counts as seen after 1 s in view, once you have moved the mouse over Home
+  (Larder may have opened by itself at login), and each showing up to the one you
+  picked the post from counts, the last as picked and the others as passed over.
 
 ### Semantic content
 
@@ -408,11 +424,12 @@ link resolves, and every footnote reference finds its footnote.
    - Held-out check: the last 14 days' posts, scored by Spearman's ρ on ratings
      and by how often an opened post is predicted above a skipped one. The model
      with content features must beat the one without them, which is used
-     otherwise. Every fit, with its report, goes in the fits table; the Numbers
+     otherwise. Fewer than 10 held-out posts settle nothing. Every fit, with its report, goes in the fits table; the Numbers
      page to show them is left for later.
    - τ_home is chosen from 1 to 90 days by how well a post's claim (value ×
      exp(−age/τ)) when shown on Home separated the rows you opened from those you
-     passed over. A blog's score counts only unread posts.
+     passed over. It stays at 7 days until 20 of each have been shown, and moves
+     only for an area under the curve better by 0.02. A blog's score counts only unread posts.
    - Cold start: at least 50 posts with a value, 10 of them opened.
    - Quiet blogs come through with a post predicted at least 4★, and Home shows
      only that post of theirs.
@@ -451,8 +468,9 @@ link resolves, and every footnote reference finds its footnote.
      page fetched, in the background for the last 30 days and at once when
      opened, and the article found by platform selectors or, failing those, a
      Readability-style paragraph score. It replaces the feed text only if it is
-     longer and starts the same way, and only from the blog's own site (a link
-     post points elsewhere). Paywalls are detected (schema.org
+     longer and starts the same way (or, for a post that is only a picture, has
+     that picture in it), and only from the blog's own site (a link post points
+     elsewhere). Paywalls are detected (schema.org
      isAccessibleForFree, paywall-named elements); a paywalled post keeps its
      free part, is tagged in lists, and ends with a note and a browser link. A
      refresh never puts the excerpt back.
@@ -502,8 +520,12 @@ link resolves, and every footnote reference finds its footnote.
      moved into place; Windows-1252 pages decode properly; a refresh reads
      the lists again a few times a second rather than once per blog, and
      stops writing once the app closes; the Blogs page builds only what is on
-     screen; every Unsubscribe asks with a second click; narrow tabs drop
-     their ×.
+     screen; every Unsubscribe asks with a second click.
+   - Tabs in reach: the top bar no longer fades by default; tabs narrow only to
+     96 px, then scroll, and the one showing always has its ×; the subscribe
+     field folds to a link while posts are open. The window's buttons use
+     COSMIC's own icons at libcosmic's sizes. The noise rules in §5 date from
+     here, and so does not holding being offline against the blogs.
 
 The ranker is fifth on purpose. It needs real reading data, and steps 1 to 4 give
 you a reader worth using while that data accumulates.

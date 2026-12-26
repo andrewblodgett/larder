@@ -15,12 +15,15 @@ import '../../core/active_time.dart';
 import '../../core/store.dart';
 
 class ReadingSession {
-  ReadingSession(this.store, this.postId, {DateTime Function()? clock})
+  /// Starts now. [attended] says you opened the post yourself (see
+  /// [ActiveClock]).
+  ReadingSession(this.store, this.postId, {bool attended = true, DateTime Function()? clock})
     : _now = clock ?? DateTime.now {
     final state = WidgetsBinding.instance.lifecycleState;
     _active = ActiveClock(
       now: _now(),
       focused: state == null || state == AppLifecycleState.resumed,
+      attended: attended,
     );
     // On the Linux desktop "resumed" means the window has focus; "inactive",
     // that another window has it.

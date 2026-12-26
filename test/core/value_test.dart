@@ -19,6 +19,9 @@ PostHistory history({
   double minutes = 0,
   double? stars,
   List<int> shownAt = const [],
+  Duration? queuedAfter,
+  Duration? lastReadAfter,
+  bool saved = false,
 }) => PostHistory(
   postId: id,
   blogId: 1,
@@ -32,7 +35,14 @@ PostHistory history({
   activeTime: Duration(milliseconds: (minutes * 60000).round()),
   stars: stars,
   impressions: [for (final place in shownAt) (place: place, at: _seen)],
+  firstQueued: queuedAfter == null ? null : _seen.add(queuedAfter),
+  lastReading: lastReadAfter == null ? null : _seen.add(lastReadAfter),
+  saved: saved,
 );
+
+/// The values [posts] have [later] after they were first seen.
+List<LatentValue> valuesOf(List<PostHistory> posts, {Duration later = const Duration(days: 30)}) =>
+    latentValues(posts, BehaviourModel.prior, Examination.even, _readTime, now: _seen.add(later));
 
 /// Minutes the prior read time model expects for [words] words.
 double expectedMinutes(int words) =>
@@ -80,7 +90,8 @@ void main() {
     final posts = <PostHistory>[];
     for (var i = 0; i < 300; i++) {
       final depth = random.nextDouble();
-      final dwellRatio = random.nextDouble() * 1.5;
+      // Never less time than getting that far takes.
+      final dwellRatio = 0.35 + random.nextDouble() * 1.15;
       final waitDays = random.nextDouble() * 4;
       final value =
           0.1 +
@@ -104,8 +115,13 @@ void main() {
     expect(model.weights[1], closeTo(0.6, 0.05));
     expect(model.weights[2], closeTo(0.2, 0.05));
     expect(model.weights[3], closeTo(0.1, 0.05));
-    // Noise of 0.1 wide uniform (variance 0.1²/12) plus rounding.
-    expect(model.variance, closeTo(0.1 * 0.1 / 12 + ratingVariance, 0.0015));
+    // Noise of 0.1 wide uniform (variance 0.1²/12) plus rounding, with the
+    // prior's variance mixed in as if from ten more ratings.
+    const noise = 0.1 * 0.1 / 12 + ratingVariance;
+    final pooled =
+        (300 * noise + minimumRatedForFit * BehaviourModel.prior.variance) /
+        (300 + minimumRatedForFit);
+    expect(model.variance, closeTo(pooled, 0.0015));
     expect(BehaviourModel.fromJson(model.toJson()).weights, model.weights);
   });
 
@@ -141,6 +157,7 @@ void main() {
       BehaviourModel.prior,
       const Examination([1, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.1]),
       _readTime,
+      now: _seen.add(const Duration(days: 30)),
     );
     final byId = {for (final v in values) v.postId: v};
     expect(byId[1]!.value, closeTo(1, 0.02));
@@ -149,8 +166,110 @@ void main() {
     expect(byId[2]!.variance, BehaviourModel.prior.variance);
     expect(byId[2]!.source, ValueSource.read);
     expect(byId[3]!.value, 0);
-    expect(byId[3]!.variance, BehaviourModel.prior.variance);
-    expect(byId[4]!.variance, closeTo(BehaviourModel.prior.variance / 0.1, 1e-12));
+    expect(byId[3]!.variance, skipVariance);
+    expect(byId[4]!.variance, closeTo(skipVariance / 0.1, 1e-12));
     expect(byId[5]!.value, starsToValue(2));
+  });
+
+  group('what says nothing about your taste', () {
+    test('jumping to the end is not reading to the end', () {
+      final t = expectedMinutes(2000);
+      Behaviour read(double minutes) => Behaviour.of(
+        history(words: 2000, wait: Duration.zero, depth: 1, minutes: minutes),
+        _readTime,
+        const Duration(days: 3),
+      );
+      expect(read(t * 0.02).completion, closeTo(0.06, 1e-3));
+      expect(read(t * 0.5).completion, 1, reason: 'a fast reader still finished it');
+    });
+
+    test('a two-line post does not count as loved for taking seconds', () {
+      final brief = Behaviour.of(
+        history(words: 10, wait: Duration.zero, depth: 1, minutes: 6 / 60),
+        _readTime,
+        const Duration(days: 3),
+      );
+      expect(brief.dwell, lessThan(0.2));
+    });
+
+    test('a misclick is not evidence, though a rating with it is', () {
+      expect(
+        valuesOf([
+          history(wait: Duration.zero, minutes: 3 / 60, shownAt: [0]),
+        ]),
+        isEmpty,
+      );
+      final rated = valuesOf([history(wait: Duration.zero, minutes: 3 / 60, stars: 5)]).single;
+      expect(rated.value, 1);
+    });
+
+    test('a post counts as passed over only after a day', () {
+      final seen = history(shownAt: [0]);
+      expect(valuesOf([seen], later: const Duration(hours: 3)), isEmpty);
+      expect(valuesOf([seen], later: const Duration(days: 2)).single.source, ValueSource.skipped);
+    });
+
+    test('a half-read post counts only once left alone for a day', () {
+      final started = history(
+        wait: Duration.zero,
+        depth: 0.4,
+        minutes: 2,
+        lastReadAfter: const Duration(days: 5),
+      );
+      expect(valuesOf([started], later: const Duration(days: 5, hours: 3)), isEmpty);
+      expect(valuesOf([started], later: const Duration(days: 7)).single.source, ValueSource.read);
+      final finished = history(wait: Duration.zero, depth: 1, minutes: 4);
+      expect(valuesOf([finished], later: const Duration(hours: 1)), hasLength(1));
+    });
+
+    test('a post put aside, in a tab behind or saved, was not passed over', () {
+      expect(
+        valuesOf([
+          history(shownAt: [0], queuedAfter: Duration.zero),
+        ]),
+        isEmpty,
+      );
+      expect(
+        valuesOf([
+          history(shownAt: [0], saved: true),
+        ]),
+        isEmpty,
+      );
+      expect(
+        valuesOf([history(wait: Duration.zero, depth: 0.4, minutes: 2, saved: true)]),
+        isEmpty,
+      );
+    });
+  });
+
+  test('eagerness counts from seeing the post to picking it, not to getting round to it', () {
+    final b = Behaviour.of(
+      history(wait: const Duration(days: 6), queuedAfter: Duration.zero, minutes: 3, shownAt: [0]),
+      _readTime,
+      const Duration(days: 3),
+    );
+    expect(b.eagerness, 1);
+  });
+
+  test('a post shown on several visits was picked from the last of them only', () {
+    DateTime day(int n) => _seen.add(Duration(days: n));
+    final post = PostHistory(
+      postId: 1,
+      blogId: 1,
+      title: '',
+      published: _seen,
+      firstSeen: _seen,
+      words: 1000,
+      counts: ContentCounts.none,
+      firstOpen: day(2).add(const Duration(minutes: 1)),
+      depth: 0,
+      activeTime: Duration.zero,
+      stars: null,
+      impressions: [for (var n = 0; n < 4; n++) (place: n, at: day(n))],
+    );
+    expect(
+      [for (final s in post.showings) (s.place, s.picked)],
+      [(0, false), (1, false), (2, true)],
+    );
   });
 }

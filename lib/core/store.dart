@@ -8,6 +8,7 @@
 library;
 
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:sqlite3/sqlite3.dart';
@@ -422,14 +423,15 @@ class Store {
   /// are looked at afresh: turned on, the ones already looked at have their
   /// linked articles fetched; turned off, the ones that showed a linked
   /// article go back to the feed's text with the next refresh (those still
-  /// in the feed: what dropped out of it keeps the article).
+  /// in the feed: what dropped out of it keeps the article). That refresh
+  /// asks for the whole feed, since one with nothing new would send no text.
   void setFetchLinks(int blogId, bool fetchLinks) {
     _db.execute('BEGIN');
     try {
-      _db.execute('UPDATE feeds SET fetch_links = ? WHERE id = ?', [
-        if (fetchLinks) 1 else 0,
-        blogId,
-      ]);
+      _db.execute(
+        'UPDATE feeds SET fetch_links = ?, etag = NULL, last_modified = NULL WHERE id = ?',
+        [if (fetchLinks) 1 else 0, blogId],
+      );
       _db.execute(
         fetchLinks
             ? "UPDATE posts SET article = NULL WHERE feed_id = ? AND article IN ('feed', 'nothingMore', 'failed')"
@@ -495,6 +497,17 @@ class Store {
     );
   }
 
+  /// Takes back the last failure of each of [blogIds], so they are checked
+  /// again as usual: it was the computer that was offline, not the blogs. What
+  /// went wrong still shows until a check works.
+  void excuseFailures(Iterable<int> blogIds) {
+    // Ids are ints, so joining them into the query is safe.
+    _db.execute(
+      'UPDATE feeds SET failures = MAX(failures - 1, 0), retry_after = NULL '
+      'WHERE id IN (${blogIds.join(',')})',
+    );
+  }
+
   // --- posts ---
 
   /// Saves [posts] for a blog, returning how many were new. A post already
@@ -502,7 +515,9 @@ class Store {
   /// typos, but keeps its id and history.
   ///
   /// A post without a date gets the time it was first seen, so it sorts as
-  /// new when it appears and stays put after that.
+  /// new when it appears and stays put after that. So does one dated in the
+  /// future (a wrong clock, a scheduled post), which would otherwise sit above
+  /// everything until its date came.
   ///
   /// [counts], by guid, are each post's content counts where they were taken
   /// (on the refresh's background isolate); posts without are counted later.
@@ -547,7 +562,7 @@ class Store {
           post.guid,
           post.title.isEmpty ? '(untitled)' : post.title,
           post.url?.toString(),
-          post.published?.millisecondsSinceEpoch ?? seen,
+          math.min(post.published?.millisecondsSinceEpoch ?? seen, seen),
           post.html,
           wordCount(post.html),
           seen,
@@ -778,6 +793,7 @@ class Store {
   // Each signal is a raw event (PLAN.md §3); scores are worked out from them.
   //
   //     open        you opened the post in the reader
+  //     queue       you opened it in a tab behind, to look at later
   //     depth       how far through the post you got, 0 to 1 (the largest so far)
   //     dwell       seconds of active reading, in pieces: their sum is the total
   //     impression  its row was on screen on Home; the value is the row's place
@@ -791,6 +807,10 @@ class Store {
   /// Records that you opened [postId] in the reader (a signal for the
   /// ranker, read or not).
   void recordOpen(int postId, {DateTime? at}) => _record(postId, 'open', at: at);
+
+  /// Records that you put [postId] in a tab behind, to look at later: you
+  /// picked it, so it was not passed over, though you have not opened it yet.
+  void recordQueued(int postId, {DateTime? at}) => _record(postId, 'queue', at: at);
 
   /// Records that [postId] counts as read: it leaves Home, and lists dim it.
   /// Once is enough.
@@ -877,7 +897,11 @@ class Store {
         SELECT posts.id, posts.feed_id, posts.title, posts.published, posts.first_seen,
                posts.word_count, posts.picture_count, posts.table_count,
                posts.equation_count, posts.code_count, ratings.stars,
+               EXISTS (SELECT 1 FROM saved WHERE saved.post_id = posts.id) AS saved,
                MIN(CASE WHEN events.kind = 'open' THEN events.at END) AS first_open,
+               MIN(CASE WHEN events.kind = 'queue' THEN events.at END) AS first_queued,
+               MAX(CASE WHEN events.kind IN ('open', 'depth', 'dwell') THEN events.at END)
+                 AS last_reading,
                MAX(CASE WHEN events.kind = 'depth' THEN events.value END) AS depth,
                SUM(CASE WHEN events.kind = 'dwell' THEN events.value END) AS seconds
         FROM posts JOIN events ON events.post_id = posts.id
@@ -898,6 +922,9 @@ class Store {
             code: row['code_count'] as int,
           ),
           firstOpen: _time(row['first_open']),
+          firstQueued: _time(row['first_queued']),
+          lastReading: _time(row['last_reading']),
+          saved: row['saved'] == 1,
           depth: (row['depth'] as num? ?? 0).toDouble(),
           activeTime: Duration(milliseconds: ((row['seconds'] as num? ?? 0) * 1000).round()),
           stars: (row['stars'] as num?)?.toDouble(),
@@ -1114,6 +1141,9 @@ class PostHistory {
     required this.activeTime,
     required this.stars,
     required this.impressions,
+    this.firstQueued,
+    this.lastReading,
+    this.saved = false,
   });
 
   final int postId;
@@ -1130,6 +1160,21 @@ class PostHistory {
   /// When you first opened it, or null if you never did.
   final DateTime? firstOpen;
 
+  /// When you first put it in a tab behind, or null if you never did.
+  final DateTime? firstQueued;
+
+  /// When you last had it open in the reader.
+  final DateTime? lastReading;
+
+  /// Whether it is saved for later.
+  final bool saved;
+
+  /// When you first picked it, to read at once or later; null if never.
+  DateTime? get firstPicked => switch ((firstOpen, firstQueued)) {
+    (final open?, final queued?) => open.isBefore(queued) ? open : queued,
+    (final open, final queued) => open ?? queued,
+  };
+
   /// The farthest you got, 0 to 1.
   final double depth;
   final Duration activeTime;
@@ -1140,4 +1185,29 @@ class PostHistory {
   /// Each time its row was on screen on Home: the row's place (0 at the top)
   /// and when, oldest first.
   final List<({int place, DateTime at})> impressions;
+
+  /// Picking a post longer after its row was shown than this was not a
+  /// response to seeing it there.
+  static const _respondsWithin = Duration(days: 1);
+
+  /// Each time its row was shown up to when you picked it, and whether that
+  /// showing is the one you picked it from: the last of them, not every one.
+  List<({int place, DateTime at, bool picked})> get showings {
+    final pickedAt = firstPicked;
+    final before = [
+      for (final shown in impressions)
+        if (pickedAt == null || !shown.at.isAfter(pickedAt)) shown,
+    ];
+    return [
+      for (final (i, shown) in before.indexed)
+        (
+          place: shown.place,
+          at: shown.at,
+          picked:
+              pickedAt != null &&
+              i == before.length - 1 &&
+              pickedAt.difference(shown.at) <= _respondsWithin,
+        ),
+    ];
+  }
 }

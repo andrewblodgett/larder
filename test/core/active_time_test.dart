@@ -24,6 +24,13 @@ void main() {
     expect(clock.total(at(510)), const Duration(seconds: 50));
   });
 
+  test('a post put back as Larder starts counts from your first input', () {
+    final clock = ActiveClock(now: at(0), attended: false);
+    expect(clock.total(at(600)), Duration.zero);
+    clock.touch(at(600));
+    expect(clock.total(at(610)), const Duration(seconds: 10));
+  });
+
   test('nothing counts while the window is not focused', () {
     final clock = ActiveClock(now: at(0))
       ..touch(at(10))

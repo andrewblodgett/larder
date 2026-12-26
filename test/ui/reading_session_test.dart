@@ -58,6 +58,15 @@ void main() {
     expect(store.readingRecords().single.depth, 0.92);
   });
 
+  test('a post put back as Larder starts is not being read until you do something', () {
+    final session = ReadingSession(store, postId, attended: false, clock: () => now);
+    wait(3600);
+    session.touch();
+    wait(20);
+    session.end();
+    expect(store.readingRecords().single.activeTime, const Duration(seconds: 20));
+  });
+
   test('walking away stops the clock', () {
     final session = open();
     wait(10);

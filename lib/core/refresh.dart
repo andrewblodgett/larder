@@ -4,7 +4,8 @@
 /// a blog with nothing new costs one tiny 304 response. A blog whose refresh
 /// fails is left alone for a while, longer after each failure in a row
 /// ([backoff]), so a dead blog is not hammered every half hour; its error is
-/// kept for its own page and shown nowhere else.
+/// kept for its own page and shown nowhere else. When no blog at all can be
+/// reached, it is the computer that is offline, and none is held to it.
 library;
 
 import 'dart:async';
@@ -58,14 +59,20 @@ class Refresher {
   /// as the store is closed.
   bool stopped = false;
 
-  /// Refreshes every blog that is not backing off. [onProgress] is called
-  /// after each blog, so the interface can update as posts arrive.
-  Future<RefreshSummary> refreshAll({DateTime? now, void Function()? onProgress}) async {
+  /// Refreshes every blog that is not backing off, or with [evenBackingOff],
+  /// every blog. [onProgress] is called after each blog, so the interface can
+  /// update as posts arrive.
+  Future<RefreshSummary> refreshAll({
+    DateTime? now,
+    bool evenBackingOff = false,
+    void Function()? onProgress,
+  }) async {
     final start = now ?? DateTime.now();
     final due = [
       for (final state in store.feedStates())
-        if (state.retryAfter == null || !state.retryAfter!.isAfter(start)) state,
+        if (evenBackingOff || state.retryAfter == null || !state.retryAfter!.isAfter(start)) state,
     ];
+    _unreachable.clear();
     var newPosts = 0, failed = 0, next = 0;
 
     Future<void> worker() async {
@@ -82,8 +89,14 @@ class Refresher {
     }
 
     await Future.wait([for (var i = 0; i < math.min(maxConcurrent, due.length); i++) worker()]);
+    if (!stopped && due.isNotEmpty && _unreachable.length == due.length) {
+      store.excuseFailures(_unreachable);
+    }
     return RefreshSummary(checked: due.length, newPosts: newPosts, failed: failed);
   }
+
+  /// The blogs no connection could be made to in this round of checks.
+  final _unreachable = <int>{};
 
   /// Refreshes one blog. Returns how many posts were new, or null if it failed.
   Future<int?> refreshOne(FeedState state, {DateTime? now}) async {
@@ -118,6 +131,7 @@ class Refresher {
       // the parser must still be marked failed and backed off, not stop the
       // workers checking the other blogs.
       if (stopped) return null;
+      if (error is FetchError && error.unreachable) _unreachable.add(state.blogId);
       store.failed(state.blogId, error: '$error', retryAfter: at.add(backoff(state.failures + 1)));
       return null;
     }

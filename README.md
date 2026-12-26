@@ -27,7 +27,8 @@ feed all work. Larder finds the feed itself. To subscribe from your browser, cop
 the bookmarklet from Settings into a bookmark; clicking it on any blog hands the
 page to Larder. Blogs are checked when the app opens and every half hour after
 (Settings can change that); a blog that keeps failing is left alone for longer
-each time, and says why on the Blogs page.
+each time, and says why on the Blogs page (Ctrl+R checks it anyway). Being
+offline is not held against any of them.
 
 When a feed sends only the start of each post, Larder fetches the rest from the
 post's page and keeps the whole article, so you never have to leave to finish
@@ -65,6 +66,12 @@ Larder notes how far you get through each post and how long you spend reading
 it (only while the window has focus and you have done something in the last
 half minute), and which posts you saw on Home. All of it stays in the database
 on your computer.
+
+It tries to count only what says something about your taste. A post on Home
+counts as seen after a second in view, not as it flies past, and as passed over
+only a day later, and not if you saved it or put it in a tab for later. Opening
+a post for under five seconds counts for nothing, jumping to the end is not
+reading to the end, and a half-read post waits a day in case you come back.
 
 From that, and from what each post is about, Larder learns what you like. There
 is nothing to tune: how much your reading counts next to your ratings, and how
@@ -107,7 +114,7 @@ The defaults are meant to be good as they are.
   Export OPML… saves yours for one.
 - **Lists:** how close rows are, how far back Home looks, how many posts
   each blog shows on Blogs, whether read or paywalled posts show.
-- **Behaviour:** whether the top bar fades while you read, whether opening a
+- **Behaviour:** whether the top bar stays while you read or fades, whether opening a
   post makes it read or ten seconds of reading does, whether links to posts
   you follow open in Larder, whether tabs come back at start, starting at
   login, how often blogs are checked.
@@ -131,8 +138,11 @@ Click a post to read it in a tab, after the pages in the top bar; clicking a
 post already open goes to its tab. A middle click or Ctrl+click opens a post in a
 tab behind, for later; it counts as opened only once you look at it. Close a tab
 with its ×, a middle click, Ctrl+W or Esc. Tabs come back when Larder starts
-again, each where you left it. The bar at the top fades while you scroll and
-comes back when you move the mouse. Larder remembers where you stopped and opens
+again, each where you left it. The bar at the top, with your tabs, stays while
+you read; Settings can have it fade as you scroll down, and come back when you
+scroll up or move the mouse. With posts open, the subscribe field folds to a
+Subscribe link to leave the tabs room, and when there are too many to fit, the
+mouse wheel scrolls through them. Larder remembers where you stopped and opens
 the post there next time. Hover a footnote mark to see the note, or click it to keep the note
 open; click a picture to see it full-window. Links to posts from blogs you follow
 open in Larder, and everything else opens in your browser.
@@ -153,7 +163,8 @@ background is frosted glass.
 On COSMIC, Larder also follows COSMIC's theme as you change it: its dark mode
 (with "Follow the desktop" on), its accent color (pick "COSMIC" as the
 accent), and its roundness, for the window's corners and the hover highlight
-of the minimize, maximize and close buttons.
+of the minimize, maximize and close buttons. Those buttons use COSMIC's own
+icons, at the sizes its apps draw them.
 
 ## Developing
 
@@ -221,3 +232,10 @@ Fonts whose license reserves their name (Source Serif 4, Source Sans 3, IBM Plex
 Sans, Charis SIL, Libre Baskerville) are their projects' own files, unchanged.
 The others are Google Fonts' Latin and Latin Extended subsets, in regular,
 italic and bold, split so the more common file stays small.
+
+## Icons
+
+The window's buttons, and a tab's ×, are System76's
+[cosmic-icons](https://github.com/pop-os/cosmic-icons), unchanged, under
+[CC BY-SA 4.0](assets/icons/cosmic/LICENSE). COSMIC's widgets themselves
+(libcosmic) are written in Rust, and cannot be used from a Flutter app.

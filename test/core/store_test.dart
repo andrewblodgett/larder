@@ -57,6 +57,12 @@ void main() {
     expect(allPosts().single.published, now);
   });
 
+  test('a post dated in the future is dated when first seen', () {
+    final tomorrow = now.add(const Duration(days: 1));
+    store.addBlog(feedUrl, feed([post('a', published: tomorrow)]), now: now);
+    expect(allPosts().single.published, now);
+  });
+
   test('a blog\'s posts are newest first, with words counted', () {
     store.addBlog(
       feedUrl,
@@ -301,6 +307,23 @@ void main() {
     expect(hb.firstOpen, isNull);
     expect(hb.stars, isNull);
     expect(hb.activeTime, Duration.zero);
+  });
+
+  test('histories say what was put aside: in a tab behind, or saved', () {
+    store.addBlog(feedUrl, feed([post('a'), post('b')]), now: now);
+    final [a, b] = allPosts();
+    final later = now.add(const Duration(minutes: 1));
+    store
+      ..recordImpression(a.id, 0, at: now)
+      ..recordQueued(a.id, at: later)
+      ..recordImpression(b.id, 1, at: now)
+      ..setSaved(b.id, true);
+    final byId = {for (final h in store.histories()) h.postId: h};
+    expect(byId[a.id]!.firstQueued, later);
+    expect(byId[a.id]!.firstPicked, later);
+    expect(byId[a.id]!.saved, isFalse);
+    expect(byId[b.id]!.firstPicked, isNull);
+    expect(byId[b.id]!.saved, isTrue);
   });
 
   group('search', () {

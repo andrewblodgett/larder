@@ -59,7 +59,6 @@ Command? commandFor(List<Command> commands, KeyEvent event) {
 }
 
 List<Command> buildCommands(AppState app) {
-  final library = app.library;
   bool reading() => app.reading != null;
 
   return [
@@ -138,7 +137,7 @@ List<Command> buildCommands(AppState app) {
     Command(
       title: 'Check every blog now',
       keys: const Keystroke.ctrl(LogicalKeyboardKey.keyR),
-      run: library.refresh,
+      run: app.checkBlogsNow,
     ),
 
     // --- window ---
