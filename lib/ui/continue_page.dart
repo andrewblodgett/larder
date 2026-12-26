@@ -34,7 +34,7 @@ class ContinuePage extends StatelessWidget {
         );
       }
       Widget header(String text) =>
-          Padding(padding: const EdgeInsets.only(bottom: 4), child: CapsText(text));
+          Padding(padding: const EdgeInsets.only(bottom: 4), child: SectionTitle(text));
       return ColumnPage(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,

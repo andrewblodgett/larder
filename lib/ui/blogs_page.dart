@@ -133,9 +133,9 @@ class _BlogGroupState extends State<_BlogGroup> {
                 children: [
                   Clickable(
                     onTap: () => app.openBlog(blog.id),
-                    builder: (context, hovered, focused) => CapsText(
+                    builder: (context, hovered, focused) => SectionTitle(
                       blog.title,
-                      style: look.type.caps.copyWith(
+                      style: look.type.heading.copyWith(
                         color: hovered || focused ? look.colors.ink : look.colors.detail,
                       ),
                     ),

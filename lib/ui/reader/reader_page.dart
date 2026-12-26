@@ -612,7 +612,7 @@ class _ReaderPageState extends State<ReaderPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const CapsText('Notes'),
+              const SectionTitle('Notes'),
               const SizedBox(height: 12),
               for (final note in document.footnotes.values)
                 Padding(

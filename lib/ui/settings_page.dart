@@ -82,7 +82,6 @@ class _SettingsPageState extends State<SettingsPage> {
 
   @override
   Widget build(BuildContext context) {
-    final look = Look.of(context);
     final appearance = _app.appearance;
     final settings = _app.settings;
     final lists = settings.lists;
@@ -92,220 +91,223 @@ class _SettingsPageState extends State<SettingsPage> {
     // "sans-serif" is how fontconfig names the desktop's own font.
     TextStyle fontPreview(String font) =>
         TextStyle(fontFamily: font == systemFont ? 'sans-serif' : font);
-    final onOff = const [(true, 'On'), (false, 'Off')];
     return ColumnPage(
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const _Heading('Look'),
-          LookChoices(
+          LookSection(
             settings: appearance.look,
             desktop: _app.desktop.theme,
             fonts: [for (final font in bundledFonts) font.family],
             onChanged: (look) => _look((a) => a.copyWith(look: look)),
           ),
 
-          const _Heading('Reading'),
-          ChoiceRow<String>(
-            label: 'Font',
-            options: [for (final font in fontChoices) (font, font)],
-            chosen: appearance.textFont,
-            onChoose: (font) => _look((a) => a.copyWith(textFont: font)),
-            styleOf: fontPreview,
-          ),
-          ChoiceRow<double>(
-            label: 'Text size',
-            options: [for (final size in textSizes) (size, size.round().toString())],
-            chosen: appearance.textSize,
-            onChoose: (size) => _look((a) => a.copyWith(textSize: size)),
-          ),
-          ChoiceRow<double>(
-            label: 'Line spacing',
-            options: [for (final height in lineHeights) (height, height.toStringAsFixed(1))],
-            chosen: appearance.lineHeight,
-            onChoose: (height) => _look((a) => a.copyWith(lineHeight: height)),
-          ),
-          ChoiceRow<int>(
-            label: 'Column width',
-            options: [for (final width in columnWidths) (width, '$width')],
-            chosen: appearance.columnWidth,
-            onChoose: (width) => _look((a) => a.copyWith(columnWidth: width)),
-            note: 'Characters per line of post text.',
-          ),
-          ChoiceRow<double>(
-            label: 'Paragraphs',
-            options: _named(paragraphSpacings, const ['Close', 'Normal', 'Apart', 'Far apart']),
-            chosen: appearance.paragraphSpacing,
-            onChoose: (spacing) => _look((a) => a.copyWith(paragraphSpacing: spacing)),
-          ),
-          ChoiceRow<double>(
-            label: 'Letters',
-            options: _named(letterSpacings, const ['Tighter', 'Normal', 'Looser', 'Loosest']),
-            chosen: appearance.letterSpacing,
-            onChoose: (spacing) => _look((a) => a.copyWith(letterSpacing: spacing)),
-          ),
-          ChoiceRow<double>(
-            label: 'Headings',
-            options: _named(headingScales, const ['Smaller', 'Normal', 'Larger', 'Largest']),
-            chosen: appearance.headingScale,
-            onChoose: (scale) => _look((a) => a.copyWith(headingScale: scale)),
-          ),
-          ChoiceRow<bool>(
-            label: 'Justified',
-            options: onOff,
-            chosen: appearance.justify,
-            onChoose: (justify) => _look((a) => a.copyWith(justify: justify)),
-            note:
-                'Flush on both sides. Without hyphenation, which Flutter cannot do yet, '
-                'narrow columns get gaps between words.',
-          ),
-          ChoiceRow<bool>(
-            label: 'Pictures',
-            options: const [(false, 'As wide as the text'), (true, 'Wider than the text')],
-            chosen: appearance.widePictures,
-            onChoose: (wide) => _look((a) => a.copyWith(widePictures: wide)),
-          ),
-          ChoiceRow<bool>(
-            label: 'Dim pictures',
-            options: onOff,
-            chosen: appearance.dimPictures,
-            onChoose: (dim) => _look((a) => a.copyWith(dimPictures: dim)),
-            note: 'On dark themes, so bright pictures do not glare.',
-          ),
-          ChoiceRow<Footnotes>(
-            label: 'Footnotes',
-            options: const [
-              (Footnotes.popover, 'Beside the text'),
-              (Footnotes.atEnd, 'At the end'),
-            ],
-            chosen: appearance.footnotes,
-            onChoose: (footnotes) => _look((a) => a.copyWith(footnotes: footnotes)),
-            note:
-                'Beside the text: point at a footnote’s number to read it. At the end: '
-                'click the number to go to it.',
-          ),
-
-          const _Heading('Lists'),
-          ChoiceRow<int>(
-            label: 'Home reaches',
-            options: const [(14, '2 weeks'), (30, 'a month'), (60, '2 months'), (180, '6 months')],
-            chosen: lists.homeReachDays,
-            onChoose: (days) => _lists((l) => l.copyWith(homeReachDays: days)),
-            note: 'How far back Home looks for posts you have not read.',
-          ),
-          ChoiceRow<int>(
-            label: 'Posts per blog',
-            options: [for (final count in postsPerBlogChoices) (count, '$count')],
-            chosen: lists.postsPerBlog,
-            onChoose: (count) => _lists((l) => l.copyWith(postsPerBlog: count)),
-            note: 'On Blogs.',
-          ),
-          ChoiceRow<bool>(
-            label: 'Read posts',
-            options: const [(true, 'Show'), (false, 'Hide')],
-            chosen: lists.readOnBlogs,
-            onChoose: (show) => _lists((l) => l.copyWith(readOnBlogs: show)),
-            note: 'On Blogs. Home only ever shows posts you have not read.',
-          ),
-          ChoiceRow<bool>(
-            label: 'Paywalled posts',
-            options: const [(true, 'Show'), (false, 'Hide')],
-            chosen: lists.paywalled,
-            onChoose: (show) => _lists((l) => l.copyWith(paywalled: show)),
-            note: 'Posts whose rest is behind a paywall, on Home and Blogs.',
-          ),
-
-          const _Heading('Behaviour'),
-          ChoiceRow<bool>(
-            label: 'Top bar',
-            options: const [(false, 'Always shows'), (true, 'Fades while reading')],
-            chosen: behaviour.fadeTopBar,
-            onChoose: (fade) => _behave((b) => b.copyWith(fadeTopBar: fade)),
-            note: 'Your tabs are in it. Moving the mouse or scrolling up brings it back.',
-          ),
-          ChoiceRow<MarkRead>(
-            label: 'Read means',
-            options: const [
-              (MarkRead.onOpen, 'Opened'),
-              (MarkRead.afterReading, 'Read for 10 seconds'),
-            ],
-            chosen: behaviour.markRead,
-            onChoose: (mark) => _behave((b) => b.copyWith(markRead: mark)),
-            note: 'When a post leaves Home and dims in lists.',
-          ),
-          ChoiceRow<LinksToPosts>(
-            label: 'Links to posts',
-            options: const [
-              (LinksToPosts.larder, 'Open in Larder'),
-              (LinksToPosts.browser, 'Open in the browser'),
-            ],
-            chosen: behaviour.linksToPosts,
-            onChoose: (links) => _behave((b) => b.copyWith(linksToPosts: links)),
-            note: 'A link in a post to a post from a blog you follow.',
-          ),
-          ChoiceRow<bool>(
-            label: 'Tabs',
-            options: const [(true, 'Reopen at start'), (false, 'Start with none')],
-            chosen: behaviour.reopenTabs,
-            onChoose: (reopen) => _behave((b) => b.copyWith(reopenTabs: reopen)),
-          ),
-          ChoiceRow<bool>(
-            label: 'Start at login',
-            options: onOff,
-            chosen: _startsAtLogin,
-            onChoose: _setStartsAtLogin,
-            note: _loginNote,
-          ),
-          ChoiceRow<Duration>(
-            label: 'Check blogs every',
-            options: [for (final every in checkIntervals) (every, _interval(every))],
-            chosen: settings.checkEvery,
-            onChoose: (every) => _app.changeSettings(settings.copyWith(checkEvery: every)),
-          ),
-          SettingRow(
-            label: '',
-            child: TextLink('Check every blog now   Ctrl+R', onTap: _app.checkBlogsNow),
-          ),
-
-          const _Heading('Subscriptions'),
-          Subscriptions(app: _app),
-
-          const _Heading('Your data'),
-          if (folder != null) ...[
-            SettingRow(
-              label: 'Library',
-              child: Wrap(
-                spacing: 14,
-                children: [
-                  Text(
-                    '$folder/larder.db',
-                    style: look.type.text.copyWith(color: look.colors.detail),
-                  ),
-                  TextLink('Open folder', onTap: () => openFolder(folder)),
-                ],
+          SettingSection(
+            'Reading',
+            children: [
+              ChoiceRow<String>(
+                label: 'Font',
+                options: [for (final font in fontChoices) (font, font)],
+                chosen: appearance.textFont,
+                onChoose: (font) => _look((a) => a.copyWith(textFont: font)),
+                styleOf: fontPreview,
+                below: true,
               ),
-            ),
-            SettingRow(
-              label: 'Backup',
-              child: TextLink('Back up now', onTap: _backUp),
-            ),
-          ],
-          SettingRow(
-            label: 'Bookmarklet',
-            child: TextLink('Copy it', onTap: _copyBookmarklet),
+              ChoiceRow<double>(
+                label: 'Text size',
+                options: [for (final size in textSizes) (size, size.round().toString())],
+                chosen: appearance.textSize,
+                onChoose: (size) => _look((a) => a.copyWith(textSize: size)),
+              ),
+              ChoiceRow<double>(
+                label: 'Line spacing',
+                options: [for (final height in lineHeights) (height, height.toStringAsFixed(1))],
+                chosen: appearance.lineHeight,
+                onChoose: (height) => _look((a) => a.copyWith(lineHeight: height)),
+              ),
+              ChoiceRow<int>(
+                label: 'Column width',
+                options: [for (final width in columnWidths) (width, '$width')],
+                chosen: appearance.columnWidth,
+                onChoose: (width) => _look((a) => a.copyWith(columnWidth: width)),
+                note: 'Characters per line of post text.',
+              ),
+              ChoiceRow<double>(
+                label: 'Paragraphs',
+                options: _named(paragraphSpacings, const ['Close', 'Normal', 'Apart', 'Far apart']),
+                chosen: appearance.paragraphSpacing,
+                onChoose: (spacing) => _look((a) => a.copyWith(paragraphSpacing: spacing)),
+              ),
+              ChoiceRow<double>(
+                label: 'Letters',
+                options: _named(letterSpacings, const ['Tighter', 'Normal', 'Looser', 'Loosest']),
+                chosen: appearance.letterSpacing,
+                onChoose: (spacing) => _look((a) => a.copyWith(letterSpacing: spacing)),
+              ),
+              ChoiceRow<double>(
+                label: 'Headings',
+                options: _named(headingScales, const ['Smaller', 'Normal', 'Larger', 'Largest']),
+                chosen: appearance.headingScale,
+                onChoose: (scale) => _look((a) => a.copyWith(headingScale: scale)),
+              ),
+              ToggleRow(
+                label: 'Justified',
+                value: appearance.justify,
+                onChanged: (justify) => _look((a) => a.copyWith(justify: justify)),
+                note:
+                    'Flush on both sides. Without hyphenation, which Flutter cannot do yet, '
+                    'narrow columns get gaps between words.',
+              ),
+              ChoiceRow<bool>(
+                label: 'Pictures',
+                options: const [(false, 'As wide as the text'), (true, 'Wider than the text')],
+                chosen: appearance.widePictures,
+                onChoose: (wide) => _look((a) => a.copyWith(widePictures: wide)),
+              ),
+              ToggleRow(
+                label: 'Dim pictures',
+                value: appearance.dimPictures,
+                onChanged: (dim) => _look((a) => a.copyWith(dimPictures: dim)),
+                note: 'On dark themes, so bright pictures do not glare.',
+              ),
+              ChoiceRow<Footnotes>(
+                label: 'Footnotes',
+                options: const [
+                  (Footnotes.popover, 'Beside the text'),
+                  (Footnotes.atEnd, 'At the end'),
+                ],
+                chosen: appearance.footnotes,
+                onChoose: (footnotes) => _look((a) => a.copyWith(footnotes: footnotes)),
+                note:
+                    'Beside the text: point at a footnote’s number to read it. At the end: '
+                    'click the number to go to it.',
+              ),
+            ],
           ),
-          SettingRow(
-            label: 'Settings',
-            child: TextLink(
-              'Put every setting back as it came',
-              onTap: () => _app.changeSettings(const Settings()),
-            ),
+
+          SettingSection(
+            'Lists',
+            children: [
+              ChoiceRow<int>(
+                label: 'Home reaches',
+                options: const [
+                  (14, '2 weeks'),
+                  (30, 'a month'),
+                  (60, '2 months'),
+                  (180, '6 months'),
+                ],
+                chosen: lists.homeReachDays,
+                onChoose: (days) => _lists((l) => l.copyWith(homeReachDays: days)),
+                note: 'How far back Home looks for posts you have not read.',
+              ),
+              ChoiceRow<int>(
+                label: 'Posts per blog',
+                options: [for (final count in postsPerBlogChoices) (count, '$count')],
+                chosen: lists.postsPerBlog,
+                onChoose: (count) => _lists((l) => l.copyWith(postsPerBlog: count)),
+                note: 'On Blogs.',
+              ),
+              ChoiceRow<bool>(
+                label: 'Read posts',
+                options: const [(true, 'Show'), (false, 'Hide')],
+                chosen: lists.readOnBlogs,
+                onChoose: (show) => _lists((l) => l.copyWith(readOnBlogs: show)),
+                note: 'On Blogs. Home only ever shows posts you have not read.',
+              ),
+              ChoiceRow<bool>(
+                label: 'Paywalled posts',
+                options: const [(true, 'Show'), (false, 'Hide')],
+                chosen: lists.paywalled,
+                onChoose: (show) => _lists((l) => l.copyWith(paywalled: show)),
+                note: 'Posts whose rest is behind a paywall, on Home and Blogs.',
+              ),
+            ],
           ),
-          if (_dataNote case final note?)
-            SettingRow(
-              label: '',
-              child: Text(note, style: look.type.small),
-            ),
+
+          SettingSection(
+            'Behaviour',
+            children: [
+              ChoiceRow<bool>(
+                label: 'Top bar',
+                options: const [(false, 'Always shows'), (true, 'Fades while reading')],
+                chosen: behaviour.fadeTopBar,
+                onChoose: (fade) => _behave((b) => b.copyWith(fadeTopBar: fade)),
+                note: 'Your tabs are in it. Moving the mouse or scrolling up brings it back.',
+              ),
+              ChoiceRow<MarkRead>(
+                label: 'Read means',
+                options: const [
+                  (MarkRead.onOpen, 'Opened'),
+                  (MarkRead.afterReading, 'Read for 10 seconds'),
+                ],
+                chosen: behaviour.markRead,
+                onChoose: (mark) => _behave((b) => b.copyWith(markRead: mark)),
+                note: 'When a post leaves Home and dims in lists.',
+              ),
+              ChoiceRow<LinksToPosts>(
+                label: 'Links to posts',
+                options: const [
+                  (LinksToPosts.larder, 'Open in Larder'),
+                  (LinksToPosts.browser, 'Open in the browser'),
+                ],
+                chosen: behaviour.linksToPosts,
+                onChoose: (links) => _behave((b) => b.copyWith(linksToPosts: links)),
+                note: 'A link in a post to a post from a blog you follow.',
+              ),
+              ChoiceRow<bool>(
+                label: 'Tabs',
+                options: const [(true, 'Reopen at start'), (false, 'Start with none')],
+                chosen: behaviour.reopenTabs,
+                onChoose: (reopen) => _behave((b) => b.copyWith(reopenTabs: reopen)),
+              ),
+              ToggleRow(
+                label: 'Start at login',
+                value: _startsAtLogin,
+                onChanged: _setStartsAtLogin,
+                note: _loginNote,
+              ),
+              ChoiceRow<Duration>(
+                label: 'Check blogs every',
+                options: [for (final every in checkIntervals) (every, _interval(every))],
+                chosen: settings.checkEvery,
+                onChoose: (every) => _app.changeSettings(settings.copyWith(checkEvery: every)),
+              ),
+              SettingRow(
+                label: 'Check every blog now',
+                note: 'Ctrl+R does the same.',
+                child: Button('Check', onTap: _app.checkBlogsNow),
+              ),
+            ],
+          ),
+
+          SettingSection('Subscriptions', children: [Subscriptions(app: _app)]),
+
+          SettingSection(
+            'Your data',
+            children: [
+              if (folder != null) ...[
+                SettingRow(
+                  label: 'Library',
+                  note: '$folder/larder.db',
+                  child: Button('Open folder', onTap: () => openFolder(folder)),
+                ),
+                SettingRow(
+                  label: 'Backup',
+                  child: Button('Back up now', onTap: _backUp),
+                ),
+              ],
+              SettingRow(
+                label: 'Bookmarklet',
+                child: Button('Copy it', onTap: _copyBookmarklet),
+              ),
+              SettingRow(
+                label: 'Settings',
+                note: 'Put every one back as it came.',
+                child: Button('Reset', onTap: () => _app.changeSettings(const Settings())),
+              ),
+              if (_dataNote case final note?) SettingNote(note, isResult: true),
+            ],
+          ),
         ],
       ),
     );
@@ -319,13 +321,3 @@ List<(double, String)> _named(List<double> values, List<String> names) => [
 
 String _interval(Duration every) =>
     every.inMinutes < 60 ? '${every.inMinutes} min' : '${every.inHours} h';
-
-class _Heading extends StatelessWidget {
-  const _Heading(this.text);
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) =>
-      Padding(padding: const EdgeInsets.only(top: 26, bottom: 8), child: CapsText(text));
-}

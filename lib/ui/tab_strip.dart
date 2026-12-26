@@ -139,7 +139,7 @@ class _PostTab extends StatelessWidget {
         height: height,
         padding: const EdgeInsets.only(left: 10, right: 4),
         decoration: BoxDecoration(
-          color: hovered || focused ? TitleBarStyle.highlight : null,
+          color: hovered || focused ? textButtonHover : null,
           border: Border(
             bottom: BorderSide(
               color: selected ? look.colors.accent : const Color(0x00000000),
