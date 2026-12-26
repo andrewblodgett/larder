@@ -7,6 +7,7 @@ library;
 import 'dart:async';
 import 'dart:io';
 
+import 'package:cosmic_kit/cosmic_kit.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -17,8 +18,6 @@ import '../core/store.dart';
 import 'app_state.dart';
 import 'level_choice.dart';
 import 'library.dart';
-import 'look.dart';
-import 'widgets.dart';
 
 const _opmlFiles = XTypeGroup(label: 'OPML', extensions: ['opml', 'xml']);
 

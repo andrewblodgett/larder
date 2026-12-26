@@ -6,6 +6,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:cosmic_kit/cosmic_kit.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
@@ -13,11 +14,9 @@ import '../core/appearance.dart';
 import '../core/larder_link.dart';
 import '../core/settings.dart';
 import '../core/store.dart';
-import '../platform/desktop_theme.dart';
 import '../platform/picture_cache.dart';
 import '../platform/single_instance.dart';
 import '../platform/whole_file.dart';
-import '../platform/window.dart';
 import 'commands.dart';
 import 'library.dart';
 import 'subscribe_field.dart';
@@ -56,7 +55,7 @@ class AppState extends ChangeNotifier {
     this.instance,
     DesktopThemeWatcher? desktop,
   }) : _settings = settings,
-       desktop = desktop ?? DesktopThemeWatcher.none() {
+       desktop = desktop ?? DesktopThemeWatcher.fixed(DesktopTheme.unknown) {
     library
       ..checkEvery = settings.checkEvery
       ..homeReach = settings.lists.homeReach;
@@ -67,8 +66,7 @@ class AppState extends ChangeNotifier {
   final AppWindow window;
   final PictureCache pictures;
 
-  /// The COSMIC desktop's theme, which the look and the window's corners
-  /// follow.
+  /// The COSMIC desktop's theme, which the look follows.
   final DesktopThemeWatcher desktop;
 
   /// What the settings page changes.
@@ -83,17 +81,14 @@ class AppState extends ChangeNotifier {
   /// The folder holding the library and settings, when there is one.
   String? get dataFolder => settingsFile?.parent.path;
 
-  /// Applies and saves [settings]: the look at once, frosted glass in the
-  /// window, how often blogs are checked from the next check.
+  /// Applies and saves [settings]: the look at once, how often blogs are checked from the next check.
   Future<void> changeSettings(Settings settings) async {
-    final frostChanged = settings.appearance.frost != _settings.appearance.frost;
     _settings = settings;
     library
       ..checkEvery = settings.checkEvery
       ..homeReach = settings.lists.homeReach;
     if (!settings.behaviour.fadeTopBar) _chromeHidden = false;
     notifyListeners();
-    if (frostChanged) await window.setFrost(settings.appearance.frost);
     try {
       await _settingsWriter?.write(settings.toJsonText());
     } on FileSystemException catch (error) {
@@ -156,21 +151,8 @@ class AppState extends ChangeNotifier {
   late final List<Command> commands = buildCommands(this);
 
   Future<void> start() async {
-    await window.connect();
-    await window.setFrost(appearance.frost);
-    desktop
-      ..addListener(_roundCornersLikeDesktop)
-      ..watch();
-    await _roundCornersLikeDesktop();
     library.startRefreshing();
     unawaited(pictures.prune());
-  }
-
-  /// Rounds the window's corners as COSMIC rounds its apps' windows, when it
-  /// says how.
-  Future<void> _roundCornersLikeDesktop() async {
-    final radii = desktop.theme.cornerRadii;
-    if (radii != null) await window.setCornerRadius(radii.window);
   }
 
   /// Shows a page in place of a blog's page or a tab (which stays open).

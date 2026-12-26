@@ -9,14 +9,12 @@
 /// opens it in a tab behind, to read later.
 library;
 
+import 'package:cosmic_kit/cosmic_kit.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
-import '../core/appearance.dart';
 import '../core/dates.dart';
 import '../core/store.dart';
-import 'look.dart';
-import 'widgets.dart';
 
 class PostRow extends StatelessWidget {
   const PostRow({
@@ -54,10 +52,10 @@ class PostRow extends StatelessWidget {
       onMiddleClick: onOpenBehind,
       builder: (context, hovered, focused) => Padding(
         padding: EdgeInsets.symmetric(
-          vertical: switch (look.appearance.density) {
+          vertical: switch (look.density) {
             Density.compact => 2,
-            Density.comfortable => 5,
-            Density.roomy => 10,
+            Density.standard => 5,
+            Density.spacious => 10,
           },
         ),
         child: Row(

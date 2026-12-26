@@ -10,13 +10,12 @@ library;
 
 import 'dart:async';
 
+import 'package:cosmic_kit/cosmic_kit.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../core/discovery.dart';
 import 'app_state.dart';
-import 'look.dart';
-import 'widgets.dart';
 
 /// What the last address came to: "Looking for its feed…" while [busy], then
 /// "Subscribed to …" or why it did not work.
@@ -128,7 +127,10 @@ class _SubscribeFieldState extends State<SubscribeField> {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (widget.open) ...[_field(Look.of(context)), const SizedBox(width: 10)],
+          if (widget.open) ...[
+            _field(Look.of(context).on(Surface.panel)),
+            const SizedBox(width: 10),
+          ],
           if (widget.showLink)
             TextLink(
               'Subscribe',
@@ -143,44 +145,48 @@ class _SubscribeFieldState extends State<SubscribeField> {
     final colors = look.colors;
     return SizedBox(
       width: 240,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          border: Border(bottom: BorderSide(color: colors.rule)),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.only(bottom: 2),
-          child: Focus(
-            onKeyEvent: (node, event) {
-              if (event is KeyDownEvent && event.logicalKey == LogicalKeyboardKey.escape) {
-                _app.subscribeFocus.unfocus();
-                _app.dismissSubscribeNote();
-                return KeyEventResult.handled;
-              }
-              return KeyEventResult.ignored;
-            },
-            child: Stack(
-              children: [
-                if (_controller.text.isEmpty)
-                  IgnorePointer(
-                    child: Text(
-                      'Paste any page of a blog…',
-                      maxLines: 1,
-                      overflow: TextOverflow.clip,
-                      style: look.type.text.copyWith(color: colors.faint),
+      // A panel, so that on glass the hint is still quieter than what you type.
+      child: Panel(
+        rounded: false,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            border: Border(bottom: BorderSide(color: colors.rule)),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(4, 0, 4, 2),
+            child: Focus(
+              onKeyEvent: (node, event) {
+                if (event is KeyDownEvent && event.logicalKey == LogicalKeyboardKey.escape) {
+                  _app.subscribeFocus.unfocus();
+                  _app.dismissSubscribeNote();
+                  return KeyEventResult.handled;
+                }
+                return KeyEventResult.ignored;
+              },
+              child: Stack(
+                children: [
+                  if (_controller.text.isEmpty)
+                    IgnorePointer(
+                      child: Text(
+                        'Paste any page of a blog…',
+                        maxLines: 1,
+                        overflow: TextOverflow.clip,
+                        style: look.type.text.copyWith(color: colors.faint),
+                      ),
                     ),
+                  EditableText(
+                    controller: _controller,
+                    focusNode: _app.subscribeFocus,
+                    style: look.type.text,
+                    cursorColor: colors.ink,
+                    backgroundCursorColor: colors.faint,
+                    selectionColor: colors.mark,
+                    maxLines: 1,
+                    onChanged: (_) => setState(() {}),
+                    onSubmitted: (_) => _submit(),
                   ),
-                EditableText(
-                  controller: _controller,
-                  focusNode: _app.subscribeFocus,
-                  style: look.type.text,
-                  cursorColor: colors.ink,
-                  backgroundCursorColor: colors.faint,
-                  selectionColor: colors.mark,
-                  maxLines: 1,
-                  onChanged: (_) => setState(() {}),
-                  onSubmitted: (_) => _submit(),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
@@ -197,23 +203,15 @@ class SubscribeNoteView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final look = Look.of(context);
+    final look = Look.of(context).on(Surface.raised);
     return ValueListenableBuilder(
       valueListenable: app.subscribeNote,
       builder: (context, note, _) {
         if (note == null) return const SizedBox.shrink();
         return ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 420),
-          child: Container(
+          child: Raised(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-            decoration: BoxDecoration(
-              color: look.colors.ground,
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: look.colors.rule),
-              boxShadow: const [
-                BoxShadow(color: Color(0x40000000), blurRadius: 18, offset: Offset(0, 6)),
-              ],
-            ),
             child: Text(note.text, style: look.type.small),
           ),
         );

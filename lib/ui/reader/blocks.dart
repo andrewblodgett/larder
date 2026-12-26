@@ -6,12 +6,13 @@ library;
 
 import 'dart:math' as math;
 
+import 'package:cosmic_kit/cosmic_kit.dart';
 import 'package:flutter/rendering.dart' show BoxHitTestResult, BoxParentData, RenderShiftedBox;
 import 'package:flutter/widgets.dart' hide TableCell;
 
+import '../../core/appearance.dart';
 import '../../core/document.dart' hide TableRow;
-import '../look.dart';
-import '../widgets.dart';
+import '../reading.dart';
 import 'inlines.dart';
 import 'picture.dart';
 import 'scope.dart';
@@ -45,7 +46,7 @@ class BlockView extends StatelessWidget {
     final scope = ReaderScope.of(context);
     final body = scope.body;
     final look = Look.of(context);
-    final appearance = look.appearance;
+    final appearance = Reading.of(context).appearance;
     final line = body.fontSize! * (body.height ?? 1.5);
     final after = last ? 0.0 : line * 0.6 * appearance.paragraphSpacing;
     final child = switch (block) {
@@ -63,9 +64,15 @@ class BlockView extends StatelessWidget {
       Quote(:final blocks) => _quote(blocks, look),
       ListBlock() => _ListView(block as ListBlock),
       CodeBlock(:final text) => _code(text, look, scope),
-      Figure(:final picture, :final caption) => _figure(picture, caption, body, look),
+      Figure(:final picture, :final caption) => _figure(
+        picture,
+        caption,
+        body,
+        look,
+        wide: appearance.widePictures,
+      ),
       MathBlock(:final tex) => _math(tex, body, scope),
-      Rule() => _rule(look),
+      Rule() => _rule(body, look),
       TableBlock() => TableView(block as TableBlock),
       Details() => _DetailsView(block as Details),
       Embed(:final url, :final kind) => _embed(url, kind, look, scope),
@@ -106,7 +113,7 @@ class BlockView extends StatelessWidget {
 
   Widget _code(String text, Look look, ReaderScope scope) {
     final style = TextStyle(
-      fontFamily: look.appearance.figuresFont,
+      fontFamily: figuresFont,
       fontSize: scope.body.fontSize! * 0.78,
       height: 1.5,
       color: look.colors.ink,
@@ -124,10 +131,16 @@ class BlockView extends StatelessWidget {
     );
   }
 
-  Widget _figure(Picture picture, List<Inline> caption, TextStyle body, Look look) => Column(
+  Widget _figure(
+    Picture picture,
+    List<Inline> caption,
+    TextStyle body,
+    Look look, {
+    required bool wide,
+  }) => Column(
     crossAxisAlignment: CrossAxisAlignment.center,
     children: [
-      look.appearance.widePictures ? _Wider(child: PictureView(picture)) : PictureView(picture),
+      wide ? _Wider(child: PictureView(picture)) : PictureView(picture),
       if (caption.isNotEmpty) ...[
         const SizedBox(height: 8),
         RichInlines(
@@ -147,8 +160,8 @@ class BlockView extends StatelessWidget {
     );
   }
 
-  Widget _rule(Look look) => Center(
-    child: Text('·   ·   ·', style: look.type.body.copyWith(color: look.colors.faint)),
+  Widget _rule(TextStyle body, Look look) => Center(
+    child: Text('·   ·   ·', style: body.copyWith(color: look.colors.faint)),
   );
 
   Widget _embed(Uri url, String kind, Look look, ReaderScope scope) => Align(

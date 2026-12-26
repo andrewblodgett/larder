@@ -6,15 +6,14 @@ library;
 
 import 'dart:async';
 
+import 'package:cosmic_kit/cosmic_kit.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../core/search.dart';
-import 'look.dart';
-import 'widgets.dart';
 
-/// A panel in the drop-down style: the theme's ground, a hairline border and
-/// a soft shadow, so it reads as floating over the page.
+/// A panel in the drop-down style: raised over the page, and as wide as
+/// [width] where there is room.
 class SheetPanel extends StatelessWidget {
   const SheetPanel({super.key, required this.child, this.width = 600});
 
@@ -23,21 +22,13 @@ class SheetPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Look.of(context).colors;
+    final corners = Look.of(context).corners;
     return ConstrainedBox(
       constraints: BoxConstraints(maxWidth: width),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16),
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: colors.ground,
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: colors.rule),
-            boxShadow: const [
-              BoxShadow(color: Color(0x66000000), blurRadius: 24, offset: Offset(0, 8)),
-            ],
-          ),
-          child: ClipRRect(borderRadius: BorderRadius.circular(10), child: child),
+        child: Raised(
+          child: ClipRRect(borderRadius: BorderRadius.circular(corners.panel), child: child),
         ),
       ),
     );
@@ -178,7 +169,7 @@ class _PickerState<T> extends State<Picker<T>> {
 
   @override
   Widget build(BuildContext context) {
-    final look = Look.of(context);
+    final look = Look.of(context).on(Surface.raised);
     final rowHeight = _height;
     return SheetPanel(
       child: Column(

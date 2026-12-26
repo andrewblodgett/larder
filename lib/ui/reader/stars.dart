@@ -8,9 +8,8 @@ library;
 
 import 'dart:math' as math;
 
+import 'package:cosmic_kit/cosmic_kit.dart';
 import 'package:flutter/widgets.dart';
-
-import '../look.dart';
 
 class StarRating extends StatefulWidget {
   const StarRating({super.key, required this.stars, required this.onChanged});

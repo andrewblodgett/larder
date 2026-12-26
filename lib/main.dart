@@ -3,16 +3,15 @@ library;
 
 import 'dart:io';
 
+import 'package:cosmic_kit/cosmic_kit.dart';
 import 'package:flutter/widgets.dart';
 
 import 'core/settings.dart';
 import 'core/store.dart';
-import 'platform/desktop_theme.dart';
 import 'platform/picture_cache.dart';
 import 'platform/places.dart';
 import 'platform/single_instance.dart';
 import 'platform/whole_file.dart';
-import 'platform/window.dart';
 import 'ui/app.dart';
 import 'ui/app_state.dart';
 import 'ui/library.dart';

@@ -7,13 +7,13 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
-import 'look.dart';
+import 'reading.dart';
 
 const contentMargin = 48.0;
 
 /// The column's width, margins included.
-double contentWidth(Look look) =>
-    columnPixels(look.type.body, look.appearance.columnWidth) + 2 * contentMargin;
+double contentWidth(Reading reading) =>
+    columnPixels(reading.body, reading.appearance.columnWidth) + 2 * contentMargin;
 
 /// A scrolling page with its content in the column.
 class ColumnPage extends StatelessWidget {
@@ -39,7 +39,7 @@ class ColumnPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final width = contentWidth(Look.of(context));
+    final width = contentWidth(Reading.of(context));
     return LayoutBuilder(
       builder: (context, constraints) {
         final columnWidth = math.min(width, constraints.maxWidth);

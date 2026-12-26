@@ -8,14 +8,12 @@ library;
 
 import 'dart:math' as math;
 
+import 'package:cosmic_kit/cosmic_kit.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 
 import '../core/store.dart';
 import 'app_state.dart';
-import 'cosmic_icon.dart';
-import 'look.dart';
-import 'widgets.dart';
 
 /// The most and the least a tab may be made to fit in. One with a shorter
 /// title is only as wide as it needs.

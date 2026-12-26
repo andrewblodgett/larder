@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:cosmic_kit/cosmic_kit.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -9,10 +10,8 @@ import 'package:larder/core/feed.dart';
 import 'package:larder/core/settings.dart';
 import 'package:larder/core/store.dart';
 import 'package:larder/platform/picture_cache.dart';
-import 'package:larder/platform/window.dart';
 import 'package:larder/ui/app.dart';
 import 'package:larder/ui/app_state.dart';
-import 'package:larder/ui/cosmic_icon.dart';
 import 'package:larder/ui/library.dart';
 import 'package:larder/ui/tab_strip.dart';
 

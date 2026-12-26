@@ -5,16 +5,14 @@
 
 import 'dart:io';
 
+import 'package:cosmic_kit/cosmic_kit.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:larder/core/appearance.dart';
 import 'package:larder/core/document.dart';
 import 'package:larder/platform/picture_cache.dart';
-import 'package:larder/ui/look.dart';
 import 'package:larder/ui/reader/inlines.dart';
 import 'package:larder/ui/reader/scope.dart';
-import 'package:larder/ui/widgets.dart';
 
 void main() {
   /// Post-like text with [link] in it, selectable as in the reader.
@@ -117,7 +115,7 @@ void main() {
     await pumpSelectable(
       tester,
       LookScope(
-        look: Look(const Appearance()),
+        look: Look(const LookSettings()),
         child: ValueListenableBuilder<int>(
           valueListenable: rebuild,
           // Each value makes the scope anew, as the reader's every build does.

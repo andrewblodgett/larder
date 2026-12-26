@@ -2,11 +2,10 @@
 /// words, like every other choice (see [Choices]).
 library;
 
+import 'package:cosmic_kit/cosmic_kit.dart';
 import 'package:flutter/widgets.dart';
 
 import '../core/store.dart';
-import 'look.dart';
-import 'widgets.dart';
 
 class LevelChoice extends StatelessWidget {
   const LevelChoice({super.key, required this.level, required this.onChanged});

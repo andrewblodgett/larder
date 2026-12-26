@@ -7,6 +7,7 @@
 /// keeps failing says so in one faint line (the whole reason is on its page).
 library;
 
+import 'package:cosmic_kit/cosmic_kit.dart';
 import 'package:flutter/widgets.dart';
 
 import '../core/dates.dart';
@@ -14,10 +15,7 @@ import '../core/store.dart';
 import 'app_state.dart';
 import 'column.dart';
 import 'level_choice.dart';
-import 'look.dart';
 import 'post_row.dart';
-import 'typography.dart';
-import 'widgets.dart';
 
 class BlogsPage extends StatelessWidget {
   const BlogsPage({super.key, required this.app});

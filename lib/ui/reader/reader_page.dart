@@ -21,6 +21,7 @@ import 'dart:async';
 import 'dart:isolate';
 import 'dart:math' as math;
 
+import 'package:cosmic_kit/cosmic_kit.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
@@ -35,10 +36,7 @@ import '../../platform/picture_cache.dart';
 import '../../platform/places.dart';
 import '../app_state.dart';
 import '../column.dart';
-import '../look.dart';
-import '../top_bar.dart' show topBarHeight;
-import '../typography.dart';
-import '../widgets.dart';
+import '../reading.dart';
 import 'blocks.dart';
 import 'picture.dart';
 import 'reading_session.dart';
@@ -309,7 +307,7 @@ class _ReaderPageState extends State<ReaderPage> {
     final box = _blockBox(index);
     if (box == null || !_scroll.hasClients) return;
     _scroll.animateTo(
-      (box.top - topBarHeight - 16).clamp(0, _scroll.position.maxScrollExtent),
+      (box.top - titleBarHeight - 16).clamp(0, _scroll.position.maxScrollExtent),
       duration: const Duration(milliseconds: 280),
       curve: Curves.easeOutCubic,
     );
@@ -349,7 +347,7 @@ class _ReaderPageState extends State<ReaderPage> {
   }
 
   void _showNote(FootnoteRef ref, Rect anchor, {required bool pin}) {
-    if (Look.of(context).appearance.footnotes == Footnotes.atEnd) {
+    if (Reading.of(context).appearance.footnotes == Footnotes.atEnd) {
       // Set at the end: a click goes there, pointing does nothing.
       if (pin) _scrollToNote(ref.id);
       return;
@@ -424,7 +422,7 @@ class _ReaderPageState extends State<ReaderPage> {
     // The page is hidden behind a full-window picture: nothing to scroll.
     if (_fullPicture != null || !_scroll.hasClients) return KeyEventResult.ignored;
     // What the top bar leaves in view, less a line or two to keep your place.
-    final page = (_scroll.position.viewportDimension - topBarHeight) * 0.92;
+    final page = (_scroll.position.viewportDimension - titleBarHeight) * 0.92;
     final shift = keyboard.isShiftPressed;
     final double? by = switch (key) {
       LogicalKeyboardKey.space => shift ? -page : page,
@@ -468,7 +466,7 @@ class _ReaderPageState extends State<ReaderPage> {
                   ? _waiting(look)
                   : ReaderScope(
                       document: document,
-                      body: look.type.body,
+                      body: Reading.of(context).body,
                       pictures: widget.app.pictures,
                       onLink: _followLink,
                       onHoverLink: (url) => setState(() => _hoveredLink = url),
@@ -503,7 +501,7 @@ class _ReaderPageState extends State<ReaderPage> {
 
   Widget _article(Look look, Document document) {
     final post = widget.post;
-    final width = contentWidth(look);
+    final width = contentWidth(Reading.of(context));
     return NotificationListener<ScrollNotification>(
       onNotification: (notification) {
         // Only the page's own scrolling, not a table or code block's.
@@ -558,7 +556,7 @@ class _ReaderPageState extends State<ReaderPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text(post.title, style: look.type.postTitle),
+                  Text(post.title, style: Reading.of(context).postTitle),
                   const SizedBox(height: 10),
                   _byline(look, post),
                   const SizedBox(height: 40),
@@ -567,7 +565,8 @@ class _ReaderPageState extends State<ReaderPage> {
                       key: _blockKeys[i],
                       child: BlockView(document.blocks[i], last: i == document.blocks.length - 1),
                     ),
-                  if (look.appearance.footnotes == Footnotes.atEnd && document.footnotes.isNotEmpty)
+                  if (Reading.of(context).appearance.footnotes == Footnotes.atEnd &&
+                      document.footnotes.isNotEmpty)
                     _notes(look, document),
                   if (_fetching)
                     _endNote(
@@ -600,7 +599,7 @@ class _ReaderPageState extends State<ReaderPage> {
   /// The footnotes after the text, each with its number, when they are set
   /// there (Appearance.footnotes).
   Widget _notes(Look look, Document document) {
-    final body = look.type.body;
+    final body = Reading.of(context).body;
     final small = body.copyWith(fontSize: body.fontSize! * footnoteScale);
     // A Builder, for a context under the page's ReaderScope.
     return Builder(
@@ -685,14 +684,9 @@ class _ReaderPageState extends State<ReaderPage> {
       left: 12,
       bottom: 10,
       child: IgnorePointer(
-        child: Container(
+        child: Raised(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-          decoration: BoxDecoration(
-            color: look.colors.ground,
-            borderRadius: BorderRadius.circular(4),
-            border: Border.all(color: look.colors.rule),
-          ),
-          child: Text(text, style: look.type.small),
+          child: Text(text, style: look.on(Surface.raised).type.small),
         ),
       ),
     );
@@ -710,34 +704,27 @@ class _ReaderPageState extends State<ReaderPage> {
     final left = (anchor.center.dx - width / 2).clamp(16.0, size.width - width - 16);
     const maxHeight = 340.0;
     final below = size.height - anchor.bottom > maxHeight + 24 || anchor.top < size.height / 2;
-    final body = look.type.body;
+    final body = Reading.of(context).body;
     final popover = MouseRegion(
       onEnter: (_) => _noteTimer?.cancel(),
       onExit: (_) => _leaveNote(),
-      child: Container(
-        width: width,
-        constraints: const BoxConstraints(maxHeight: maxHeight),
-        decoration: BoxDecoration(
-          color: look.colors.ground,
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: look.colors.rule),
-          boxShadow: const [
-            BoxShadow(color: Color(0x66000000), blurRadius: 24, offset: Offset(0, 8)),
-          ],
-        ),
-        child: ReaderScope(
-          document: document,
-          body: body.copyWith(fontSize: body.fontSize! * footnoteScale, height: 1.5),
-          pictures: widget.app.pictures,
-          onLink: _followLink,
-          onHoverLink: (url) => setState(() => _hoveredLink = url),
-          onFootnote: _showNote,
-          onLeaveFootnote: _leaveNote,
-          onPicture: _showPicture,
-          inFootnote: true,
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
-            child: BlockList(footnote.blocks),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(minWidth: width, maxWidth: width, maxHeight: maxHeight),
+        child: Raised(
+          child: ReaderScope(
+            document: document,
+            body: body.copyWith(fontSize: body.fontSize! * footnoteScale, height: 1.5),
+            pictures: widget.app.pictures,
+            onLink: _followLink,
+            onHoverLink: (url) => setState(() => _hoveredLink = url),
+            onFootnote: _showNote,
+            onLeaveFootnote: _leaveNote,
+            onPicture: _showPicture,
+            inFootnote: true,
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
+              child: BlockList(footnote.blocks),
+            ),
           ),
         ),
       ),

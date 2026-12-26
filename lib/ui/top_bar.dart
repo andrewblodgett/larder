@@ -8,19 +8,12 @@
 /// double-click them to maximize. Nothing page-specific ever goes here.
 library;
 
-import 'dart:math' as math;
-
+import 'package:cosmic_kit/cosmic_kit.dart';
 import 'package:flutter/widgets.dart';
 
-import '../platform/window.dart';
 import 'app_state.dart';
-import 'cosmic_icon.dart';
-import 'look.dart';
 import 'subscribe_field.dart';
 import 'tab_strip.dart';
-import 'widgets.dart';
-
-const topBarHeight = 42.0;
 
 class TopBar extends StatelessWidget {
   const TopBar({super.key, required this.app});
@@ -30,32 +23,13 @@ class TopBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final look = Look.of(context);
-    final window = app.window;
-    return SizedBox(
-      height: topBarHeight,
-      child: Stack(
-        children: [
-          // Behind everything: the part that moves the window.
-          Positioned.fill(
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onPanStart: (_) => window.startMove(),
-              onDoubleTap: window.toggleMaximize,
-            ),
-          ),
-          LayoutBuilder(
-            builder: (context, constraints) => ListenableBuilder(
-              listenable: Listenable.merge([app, app.library]),
-              builder: (context, _) => _contents(look, constraints.maxWidth),
-            ),
-          ),
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: 0,
-            child: SizedBox(height: 1, child: ColoredBox(color: look.colors.rule)),
-          ),
-        ],
+    return TitleBar(
+      window: app.window,
+      child: LayoutBuilder(
+        builder: (context, constraints) => ListenableBuilder(
+          listenable: Listenable.merge([app, app.library]),
+          builder: (context, _) => _contents(look, constraints.maxWidth),
+        ),
       ),
     );
   }
@@ -75,7 +49,7 @@ class TopBar extends StatelessWidget {
         Expanded(
           child: Align(
             alignment: Alignment.centerLeft,
-            child: narrow && fieldOpen ? null : TabStrip(app: app, height: topBarHeight),
+            child: narrow && fieldOpen ? null : TabStrip(app: app, height: titleBarHeight),
           ),
         ),
         if (app.library.refreshing && !narrow) Text('checking blogs…', style: look.type.small),
@@ -88,7 +62,7 @@ class TopBar extends StatelessWidget {
           onTap: () => app.show(LarderPage.settings),
         ),
         const SizedBox(width: 8),
-        _WindowButtons(window: app.window, onClose: app.quit),
+        WindowButtons(window: app.window, onClose: app.quit),
       ],
     );
   }
@@ -124,7 +98,7 @@ class BarTab extends StatelessWidget {
     return Clickable(
       onTap: onTap,
       builder: (context, hovered, focused) => Container(
-        height: topBarHeight,
+        height: titleBarHeight,
         padding: const EdgeInsets.symmetric(horizontal: 10),
         alignment: Alignment.center,
         decoration: BoxDecoration(
@@ -141,116 +115,6 @@ class BarTab extends StatelessWidget {
             color: selected || hovered || focused ? look.colors.ink : look.colors.detail,
           ),
         ),
-      ),
-    );
-  }
-}
-
-/// Minimize, maximize and close, with COSMIC's own icons, sizes and colors (from
-/// libcosmic's header bar): in the accent color while the window is in front, in
-/// the text's color while it is not.
-class _WindowButtons extends StatefulWidget {
-  const _WindowButtons({required this.window, required this.onClose});
-
-  final AppWindow window;
-
-  /// Closing goes through the app, which first saves what you were reading.
-  final VoidCallback onClose;
-
-  /// The room between two buttons, and past the last.
-  static const _gap = 8.0, _edge = 7.0;
-
-  @override
-  State<_WindowButtons> createState() => _WindowButtonsState();
-}
-
-class _WindowButtonsState extends State<_WindowButtons> {
-  late final AppLifecycleListener _lifecycle;
-  bool _inFront = true;
-
-  @override
-  void initState() {
-    super.initState();
-    final state = WidgetsBinding.instance.lifecycleState;
-    _inFront = state == null || state == AppLifecycleState.resumed;
-    // On the Linux desktop "resumed" means the window has focus.
-    _lifecycle = AppLifecycleListener(
-      onStateChange: (state) => setState(() => _inFront = state == AppLifecycleState.resumed),
-    );
-  }
-
-  @override
-  void dispose() {
-    _lifecycle.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final window = widget.window;
-    final colors = Look.of(context).colors;
-    final color = _inFront ? colors.accent : colors.ink;
-    return ListenableBuilder(
-      listenable: window,
-      builder: (context, _) {
-        final maximized = window.state.maximized;
-        return Padding(
-          padding: const EdgeInsets.only(right: _WindowButtons._edge),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            spacing: _WindowButtons._gap,
-            children: [
-              _WindowButton(
-                CosmicIcon.minimize,
-                color,
-                onTap: window.minimize,
-                tooltip: 'Minimize',
-              ),
-              _WindowButton(
-                maximized ? CosmicIcon.restore : CosmicIcon.maximize,
-                color,
-                onTap: window.toggleMaximize,
-                tooltip: maximized ? 'Restore' : 'Maximize',
-              ),
-              _WindowButton(CosmicIcon.close, color, onTap: widget.onClose, tooltip: 'Close'),
-            ],
-          ),
-        );
-      },
-    );
-  }
-}
-
-class _WindowButton extends StatelessWidget {
-  const _WindowButton(this.icon, this.color, {required this.onTap, required this.tooltip});
-
-  final CosmicIcon icon;
-  final Color color;
-  final VoidCallback onTap;
-  final String tooltip;
-
-  static const _width = 32.0;
-
-  /// COSMIC's highlight under the pointer: a middle gray, a fifth opaque, which
-  /// shows on light and dark alike.
-  static const _highlight = Color(0x33636363);
-
-  @override
-  Widget build(BuildContext context) {
-    // As round as COSMIC's roundness setting makes it, up to a circle.
-    final radius = math.min(Look.of(context).buttonRadius ?? _width / 2, _width / 2);
-    return Clickable(
-      onTap: onTap,
-      tooltip: tooltip,
-      builder: (context, hovered, focused) => Container(
-        width: _width,
-        height: _width,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(radius),
-          color: hovered || focused ? _highlight : null,
-        ),
-        child: CosmicIconView(icon, color: color),
       ),
     );
   }

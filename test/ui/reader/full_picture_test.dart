@@ -4,13 +4,12 @@
 
 import 'dart:typed_data';
 
+import 'package:cosmic_kit/cosmic_kit.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:larder/core/appearance.dart';
 import 'package:larder/core/document.dart';
 import 'package:larder/platform/picture_cache.dart';
-import 'package:larder/ui/look.dart';
 import 'package:larder/ui/reader/picture.dart';
 
 void main() {
@@ -25,7 +24,7 @@ void main() {
       Directionality(
         textDirection: TextDirection.ltr,
         child: LookScope(
-          look: Look(const Appearance()),
+          look: Look(const LookSettings()),
           child: FullPicture(
             picture: Picture(url: Uri.parse('https://blog.example/a.svg')),
             data: PictureData(svg, svg: true),

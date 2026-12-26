@@ -1,3 +1,4 @@
+import 'package:cosmic_kit/cosmic_kit.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:larder/core/appearance.dart';
 import 'package:larder/core/settings.dart';
@@ -5,7 +6,11 @@ import 'package:larder/core/settings.dart';
 void main() {
   test('settings survive being saved and read back', () {
     const settings = Settings(
-      appearance: Appearance(theme: 'paper', textFont: systemFont, textSize: 22, frost: false),
+      appearance: Appearance(
+        look: LookSettings(source: LookSource.oneTheme, theme: 'paper', glass: false),
+        textFont: systemFont,
+        textSize: 22,
+      ),
       checkEvery: Duration(hours: 3),
     );
     final again = Settings.fromJsonText(settings.toJsonText());
@@ -16,13 +21,15 @@ void main() {
   test('every kind of setting survives, enums by name', () {
     const settings = Settings(
       appearance: Appearance(
-        followDesktop: true,
-        lightTheme: 'linen',
-        accent: 'teal',
+        look: LookSettings(
+          source: LookSource.lightOrDark,
+          lightTheme: 'linen',
+          accent: 'teal',
+          interfaceFont: 'Inter',
+          interfaceSize: 17,
+          density: Density.spacious,
+        ),
         textFont: 'EB Garamond',
-        interfaceFont: 'Inter',
-        interfaceSize: 17,
-        density: Density.roomy,
         paragraphSpacing: 1.5,
         letterSpacing: 0.01,
         headingScale: 1.3,
@@ -43,21 +50,34 @@ void main() {
     expect(again.appearance.toJson(), settings.appearance.toJson());
     expect(again.lists.toJson(), settings.lists.toJson());
     expect(again.behaviour.toJson(), settings.behaviour.toJson());
-    expect(again.appearance.themeFor(dark: false), 'linen');
-    expect(again.appearance.themeFor(dark: true), const Appearance().darkTheme);
+    expect(again.appearance.look.lightTheme, 'linen');
   });
 
   test('an older file, without the newer sections, gets their defaults', () {
     final old = Settings.fromJsonText(
       '{"appearance": {"theme": "paper"}, "checkEveryMinutes": 60}',
     );
-    expect(old.appearance.theme, 'paper');
+    expect(old.appearance.look.theme, 'paper');
     expect(old.lists.postsPerBlog, 3);
     expect(old.behaviour.markRead, MarkRead.onOpen);
     expect(
       Settings.fromJsonText('{"behaviour": {"markRead": "someday"}}').behaviour.markRead,
       MarkRead.onOpen,
     );
+  });
+
+  test("the look from before it could be COSMIC's is kept, but COSMIC's comes first", () {
+    final look = Settings.fromJsonText('''
+      {"appearance": {"theme": "forest", "accent": "teal", "frost": false, "frostOpacity": 0.7,
+       "interfaceFont": "Inter", "interfaceSize": 17, "density": "roomy"}}''').appearance.look;
+    expect(look.source, LookSource.cosmic);
+    expect(look.theme, 'forest');
+    expect(look.accent, 'teal');
+    expect(look.glass, isFalse);
+    expect(look.glassOpacity, 0.7);
+    expect(look.interfaceFont, 'Inter');
+    expect(look.interfaceSize, 17);
+    expect(look.density, Density.spacious);
   });
 
   test('the top bar stays unless set to fade since that became a choice to make', () {
@@ -69,14 +89,14 @@ void main() {
 
   test('a broken or hand-edited file falls back value by value', () {
     expect(Settings.fromJsonText('not json').checkEvery, const Settings().checkEvery);
-    expect(Settings.fromJsonText('[1, 2]').appearance.theme, const Appearance().theme);
+    expect(Settings.fromJsonText('[1, 2]').appearance.look.theme, const Appearance().look.theme);
     final odd = Settings.fromJsonText('''
       {"appearance": {"theme": "neon", "textSize": 99, "lineHeight": 1.8, "frost": "yes"},
        "checkEveryMinutes": 7}''');
-    expect(odd.appearance.theme, const Appearance().theme);
+    expect(odd.appearance.look.theme, const Appearance().look.theme);
     expect(odd.appearance.textSize, const Appearance().textSize);
     expect(odd.appearance.lineHeight, 1.8, reason: 'the good values are kept');
-    expect(odd.appearance.frost, isTrue);
+    expect(odd.appearance.look.glass, isTrue);
     expect(odd.checkEvery, const Settings().checkEvery);
   });
 }

@@ -6,6 +6,7 @@
 /// post the ranker pushed down says why.
 library;
 
+import 'package:cosmic_kit/cosmic_kit.dart';
 import 'package:flutter/widgets.dart';
 
 import '../core/store.dart';
@@ -14,9 +15,7 @@ import 'app_state.dart';
 import 'blogs_page.dart' show lastPosted;
 import 'column.dart';
 import 'level_choice.dart';
-import 'look.dart';
 import 'post_row.dart';
-import 'widgets.dart';
 
 class BlogPage extends StatelessWidget {
   const BlogPage({super.key, required this.app, required this.blogId});

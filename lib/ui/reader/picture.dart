@@ -4,13 +4,13 @@
 /// One that cannot load leaves its description in a thin outline.
 library;
 
+import 'package:cosmic_kit/cosmic_kit.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 import '../../core/document.dart';
 import '../../platform/picture_cache.dart';
-import '../look.dart';
-import '../widgets.dart';
+import '../reading.dart';
 import 'scope.dart';
 
 /// The widest a picture gets inside a table cell.
@@ -100,7 +100,7 @@ class _PictureViewState extends State<PictureView> {
             gaplessPlayback: true,
             semanticLabel: picture.alt.isEmpty ? null : picture.alt,
           );
-    final dim = look.colors.isDark && look.appearance.dimPictures;
+    final dim = look.colors.isDark && Reading.of(context).appearance.dimPictures;
     final grounded = onLightGround(look, data, image);
     return ConstrainedBox(
       constraints: BoxConstraints(maxWidth: inTable ? _tableWidth : double.infinity),

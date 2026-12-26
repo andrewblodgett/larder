@@ -99,11 +99,10 @@ Ctrl+Shift+P lists every command with its keys.
 Settings (top right, or Ctrl+,) changes most things, each as you click it.
 The defaults are meant to be good as they are.
 
-- **Look:** thirteen themes, or a light and a dark one that follow your
-  desktop; an accent color for links and the page showing; frosted glass.
-- **Fonts:** for posts and for the interface, any of eleven bundled fonts or
-  your desktop's own; the size of the interface.
-- **Reading:** text size, line spacing, column width, space between
+- **Look:** COSMIC's own colors, glass, font and density; or thirteen themes,
+  one of them or a light and a dark one that follow your desktop, with an accent
+  color, frosted glass, and a font for the interface of your choosing.
+- **Reading:** any of eleven bundled fonts or your desktop's own, text size, line spacing, column width, space between
   paragraphs and letters, heading size, justified text, pictures wider than
   the text, dimmed pictures on dark themes, footnotes beside the text or at
   the end.
@@ -160,11 +159,9 @@ open in Larder, and everything else opens in your browser.
 On a desktop that can blur what is behind a window, such as COSMIC, the
 background is frosted glass.
 
-On COSMIC, Larder also follows COSMIC's theme as you change it: its dark mode
-(with "Follow the desktop" on), its accent color (pick "COSMIC" as the
-accent), and its roundness, for the window's corners and the hover highlight
-of the minimize, maximize and close buttons. Those buttons use COSMIC's own
-icons, at the sizes its apps draw them.
+On COSMIC, Larder looks like COSMIC's own apps and follows its settings as you
+change them. That, the window and the widgets are
+[cosmic_kit](../cosmic_kit)'s, which Larder shares with my other apps.
 
 ## Developing
 
@@ -194,13 +191,12 @@ XDG_DATA_HOME=/tmp/larder-demo flutter run -d linux
 ```
 
 The code follows the journal's layout. `lib/core` is plain Dart with no Flutter in
-it (feed parsing, discovery, fetching, the SQLite store, refreshing, the
+it, but for the look among the settings (feed parsing, discovery, fetching, the SQLite store, refreshing, the
 read time model and the ranker), and the
 tests exercise it directly, including discovery and refreshing against fake blogs
 served on localhost. `lib/platform` talks to the system (the window, where files
 go), and `lib/ui` is the interface, built on Flutter's widgets layer without
-Material. The Linux runner in `linux/runner`, the window frame, the themes and the
-fonts come from the journal.
+Material and on cosmic_kit. The fonts come from the journal.
 
 Larder reads what posts are about with the journal's embedding model,
 gte-small. It is not in the repository; this fetches it (pinned, and checked
@@ -236,6 +232,6 @@ italic and bold, split so the more common file stays small.
 ## Icons
 
 The window's buttons, and a tab's ×, are System76's
-[cosmic-icons](https://github.com/pop-os/cosmic-icons), unchanged, under
-[CC BY-SA 4.0](assets/icons/cosmic/LICENSE). COSMIC's widgets themselves
-(libcosmic) are written in Rust, and cannot be used from a Flutter app.
+[cosmic-icons](https://github.com/pop-os/cosmic-icons), which come with
+cosmic_kit, under CC BY-SA 4.0. COSMIC's widgets themselves (libcosmic) are
+written in Rust, and cannot be used from a Flutter app.

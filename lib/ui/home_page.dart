@@ -13,13 +13,13 @@ library;
 
 import 'dart:async';
 
+import 'package:cosmic_kit/cosmic_kit.dart';
 import 'package:flutter/widgets.dart';
 
 import '../core/store.dart';
 import 'app_state.dart';
 import 'blogs_page.dart' show EmptyPage;
 import 'column.dart';
-import 'look.dart';
 import 'post_row.dart';
 
 /// How long a row must be in view to count as seen.

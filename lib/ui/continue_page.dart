@@ -6,13 +6,12 @@
 /// Saved), or two months pass. A saved post stays until you unsave it.
 library;
 
+import 'package:cosmic_kit/cosmic_kit.dart';
 import 'package:flutter/widgets.dart';
 
 import 'app_state.dart';
 import 'column.dart';
-import 'look.dart';
 import 'post_row.dart';
-import 'typography.dart';
 
 class ContinuePage extends StatelessWidget {
   const ContinuePage({super.key, required this.app});

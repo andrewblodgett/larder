@@ -6,21 +6,18 @@ library;
 
 import 'dart:io';
 
+import 'package:cosmic_kit/cosmic_kit.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../core/appearance.dart';
 import '../core/larder_link.dart';
 import '../core/settings.dart';
-import '../core/themes.dart';
 import '../platform/autostart.dart';
 import '../platform/places.dart';
 import 'app_state.dart';
 import 'column.dart';
-import 'look.dart';
 import 'subscriptions.dart';
-import 'typography.dart';
-import 'widgets.dart';
 
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key, required this.app});
@@ -91,15 +88,6 @@ class _SettingsPageState extends State<SettingsPage> {
     final lists = settings.lists;
     final behaviour = settings.behaviour;
     final folder = _app.dataFolder;
-    final desktopAccent = _app.desktop.theme.accent;
-    List<(String, String)> themesWhere(bool Function(Theme) keep) => [
-      for (final theme in themes.values)
-        if (keep(theme)) (theme.name, theme.label),
-    ];
-    final allThemes = [
-      ...themesWhere((theme) => theme.isDark),
-      ...themesWhere((theme) => !theme.isDark),
-    ];
     // Only the family: the color is the choice's, like every other option's.
     // "sans-serif" is how fontconfig names the desktop's own font.
     TextStyle fontPreview(String font) =>
@@ -110,133 +98,59 @@ class _SettingsPageState extends State<SettingsPage> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const _Heading('Look'),
-          _Choice<bool>(
-            label: 'Follow the desktop',
-            options: onOff,
-            chosen: appearance.followDesktop,
-            onChoose: (follow) => _look((a) => a.copyWith(followDesktop: follow)),
-            note:
-                'A light theme while your desktop is light, a dark one while it is dark. '
-                'On COSMIC, this follows its own dark mode setting.',
+          LookChoices(
+            settings: appearance.look,
+            desktop: _app.desktop.theme,
+            fonts: [for (final font in bundledFonts) font.family],
+            onChanged: (look) => _look((a) => a.copyWith(look: look)),
           ),
-          if (appearance.followDesktop) ...[
-            _Choice<String>(
-              label: 'Light theme',
-              options: themesWhere((theme) => !theme.isDark),
-              chosen: appearance.lightTheme,
-              onChoose: (theme) => _look((a) => a.copyWith(lightTheme: theme)),
-            ),
-            _Choice<String>(
-              label: 'Dark theme',
-              options: themesWhere((theme) => theme.isDark),
-              chosen: appearance.darkTheme,
-              onChoose: (theme) => _look((a) => a.copyWith(darkTheme: theme)),
-            ),
-          ] else
-            _Choice<String>(
-              label: 'Theme',
-              options: allThemes,
-              chosen: appearance.theme,
-              onChoose: (theme) => _look((a) => a.copyWith(theme: theme)),
-            ),
-          _Choice<String>(
-            label: 'Accent',
-            options: [
-              for (final MapEntry(:key, :value) in accents.entries)
-                // COSMIC's, only where there is a COSMIC accent to take.
-                if (key != 'desktop' || desktopAccent != null || appearance.accent == key)
-                  (key, value.$1),
-            ],
-            chosen: appearance.accent,
-            onChoose: (accent) => _look((a) => a.copyWith(accent: accent)),
-            styleOf: (accent) => TextStyle(
-              color: Color(
-                0xFF000000 | accentOn(themes[look.colors.name]!, accent, desktop: desktopAccent),
-              ),
-            ),
-            note: 'For links, the page showing and the choices made here.',
-          ),
-          _Choice<bool>(
-            label: 'Frosted glass',
-            options: onOff,
-            chosen: appearance.frost,
-            onChoose: (frost) => _look((a) => a.copyWith(frost: frost)),
-            note: 'The desktop shows through, blurred, where your desktop supports it.',
-          ),
-          if (appearance.frost)
-            _Choice<double>(
-              label: 'Glass',
-              options: [
-                for (final opacity in frostOpacities) (opacity, '${(opacity * 100).round()}%'),
-              ],
-              chosen: appearance.frostOpacity,
-              onChoose: (opacity) => _look((a) => a.copyWith(frostOpacity: opacity)),
-              note: 'How much of the theme’s color covers the desktop.',
-            ),
 
-          const _Heading('Fonts'),
-          _Choice<String>(
-            label: 'Posts',
+          const _Heading('Reading'),
+          ChoiceRow<String>(
+            label: 'Font',
             options: [for (final font in fontChoices) (font, font)],
             chosen: appearance.textFont,
             onChoose: (font) => _look((a) => a.copyWith(textFont: font)),
             styleOf: fontPreview,
           ),
-          _Choice<String>(
-            label: 'Interface',
-            options: [for (final font in fontChoices) (font, font)],
-            chosen: appearance.interfaceFont,
-            onChoose: (font) => _look((a) => a.copyWith(interfaceFont: font)),
-            styleOf: fontPreview,
-            note: 'System is your desktop’s own font.',
-          ),
-          _Choice<double>(
-            label: 'Interface size',
-            options: [for (final size in interfaceSizes) (size, size.round().toString())],
-            chosen: appearance.interfaceSize,
-            onChoose: (size) => _look((a) => a.copyWith(interfaceSize: size)),
-            note: 'Tabs, lists, captions and this page.',
-          ),
-
-          const _Heading('Reading'),
-          _Choice<double>(
+          ChoiceRow<double>(
             label: 'Text size',
             options: [for (final size in textSizes) (size, size.round().toString())],
             chosen: appearance.textSize,
             onChoose: (size) => _look((a) => a.copyWith(textSize: size)),
           ),
-          _Choice<double>(
+          ChoiceRow<double>(
             label: 'Line spacing',
             options: [for (final height in lineHeights) (height, height.toStringAsFixed(1))],
             chosen: appearance.lineHeight,
             onChoose: (height) => _look((a) => a.copyWith(lineHeight: height)),
           ),
-          _Choice<int>(
+          ChoiceRow<int>(
             label: 'Column width',
             options: [for (final width in columnWidths) (width, '$width')],
             chosen: appearance.columnWidth,
             onChoose: (width) => _look((a) => a.copyWith(columnWidth: width)),
             note: 'Characters per line of post text.',
           ),
-          _Choice<double>(
+          ChoiceRow<double>(
             label: 'Paragraphs',
             options: _named(paragraphSpacings, const ['Close', 'Normal', 'Apart', 'Far apart']),
             chosen: appearance.paragraphSpacing,
             onChoose: (spacing) => _look((a) => a.copyWith(paragraphSpacing: spacing)),
           ),
-          _Choice<double>(
+          ChoiceRow<double>(
             label: 'Letters',
             options: _named(letterSpacings, const ['Tighter', 'Normal', 'Looser', 'Loosest']),
             chosen: appearance.letterSpacing,
             onChoose: (spacing) => _look((a) => a.copyWith(letterSpacing: spacing)),
           ),
-          _Choice<double>(
+          ChoiceRow<double>(
             label: 'Headings',
             options: _named(headingScales, const ['Smaller', 'Normal', 'Larger', 'Largest']),
             chosen: appearance.headingScale,
             onChoose: (scale) => _look((a) => a.copyWith(headingScale: scale)),
           ),
-          _Choice<bool>(
+          ChoiceRow<bool>(
             label: 'Justified',
             options: onOff,
             chosen: appearance.justify,
@@ -245,20 +159,20 @@ class _SettingsPageState extends State<SettingsPage> {
                 'Flush on both sides. Without hyphenation, which Flutter cannot do yet, '
                 'narrow columns get gaps between words.',
           ),
-          _Choice<bool>(
+          ChoiceRow<bool>(
             label: 'Pictures',
             options: const [(false, 'As wide as the text'), (true, 'Wider than the text')],
             chosen: appearance.widePictures,
             onChoose: (wide) => _look((a) => a.copyWith(widePictures: wide)),
           ),
-          _Choice<bool>(
+          ChoiceRow<bool>(
             label: 'Dim pictures',
             options: onOff,
             chosen: appearance.dimPictures,
             onChoose: (dim) => _look((a) => a.copyWith(dimPictures: dim)),
             note: 'On dark themes, so bright pictures do not glare.',
           ),
-          _Choice<Footnotes>(
+          ChoiceRow<Footnotes>(
             label: 'Footnotes',
             options: const [
               (Footnotes.popover, 'Beside the text'),
@@ -272,38 +186,28 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
 
           const _Heading('Lists'),
-          _Choice<Density>(
-            label: 'Rows',
-            options: const [
-              (Density.compact, 'Close'),
-              (Density.comfortable, 'Normal'),
-              (Density.roomy, 'Roomy'),
-            ],
-            chosen: appearance.density,
-            onChoose: (density) => _look((a) => a.copyWith(density: density)),
-          ),
-          _Choice<int>(
+          ChoiceRow<int>(
             label: 'Home reaches',
             options: const [(14, '2 weeks'), (30, 'a month'), (60, '2 months'), (180, '6 months')],
             chosen: lists.homeReachDays,
             onChoose: (days) => _lists((l) => l.copyWith(homeReachDays: days)),
             note: 'How far back Home looks for posts you have not read.',
           ),
-          _Choice<int>(
+          ChoiceRow<int>(
             label: 'Posts per blog',
             options: [for (final count in postsPerBlogChoices) (count, '$count')],
             chosen: lists.postsPerBlog,
             onChoose: (count) => _lists((l) => l.copyWith(postsPerBlog: count)),
             note: 'On Blogs.',
           ),
-          _Choice<bool>(
+          ChoiceRow<bool>(
             label: 'Read posts',
             options: const [(true, 'Show'), (false, 'Hide')],
             chosen: lists.readOnBlogs,
             onChoose: (show) => _lists((l) => l.copyWith(readOnBlogs: show)),
             note: 'On Blogs. Home only ever shows posts you have not read.',
           ),
-          _Choice<bool>(
+          ChoiceRow<bool>(
             label: 'Paywalled posts',
             options: const [(true, 'Show'), (false, 'Hide')],
             chosen: lists.paywalled,
@@ -312,14 +216,14 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
 
           const _Heading('Behaviour'),
-          _Choice<bool>(
+          ChoiceRow<bool>(
             label: 'Top bar',
             options: const [(false, 'Always shows'), (true, 'Fades while reading')],
             chosen: behaviour.fadeTopBar,
             onChoose: (fade) => _behave((b) => b.copyWith(fadeTopBar: fade)),
             note: 'Your tabs are in it. Moving the mouse or scrolling up brings it back.',
           ),
-          _Choice<MarkRead>(
+          ChoiceRow<MarkRead>(
             label: 'Read means',
             options: const [
               (MarkRead.onOpen, 'Opened'),
@@ -329,7 +233,7 @@ class _SettingsPageState extends State<SettingsPage> {
             onChoose: (mark) => _behave((b) => b.copyWith(markRead: mark)),
             note: 'When a post leaves Home and dims in lists.',
           ),
-          _Choice<LinksToPosts>(
+          ChoiceRow<LinksToPosts>(
             label: 'Links to posts',
             options: const [
               (LinksToPosts.larder, 'Open in Larder'),
@@ -339,26 +243,26 @@ class _SettingsPageState extends State<SettingsPage> {
             onChoose: (links) => _behave((b) => b.copyWith(linksToPosts: links)),
             note: 'A link in a post to a post from a blog you follow.',
           ),
-          _Choice<bool>(
+          ChoiceRow<bool>(
             label: 'Tabs',
             options: const [(true, 'Reopen at start'), (false, 'Start with none')],
             chosen: behaviour.reopenTabs,
             onChoose: (reopen) => _behave((b) => b.copyWith(reopenTabs: reopen)),
           ),
-          _Choice<bool>(
+          ChoiceRow<bool>(
             label: 'Start at login',
             options: onOff,
             chosen: _startsAtLogin,
             onChoose: _setStartsAtLogin,
             note: _loginNote,
           ),
-          _Choice<Duration>(
+          ChoiceRow<Duration>(
             label: 'Check blogs every',
             options: [for (final every in checkIntervals) (every, _interval(every))],
             chosen: settings.checkEvery,
             onChoose: (every) => _app.changeSettings(settings.copyWith(checkEvery: every)),
           ),
-          _Row(
+          SettingRow(
             label: '',
             child: TextLink('Check every blog now   Ctrl+R', onTap: _app.checkBlogsNow),
           ),
@@ -368,7 +272,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
           const _Heading('Your data'),
           if (folder != null) ...[
-            _Row(
+            SettingRow(
               label: 'Library',
               child: Wrap(
                 spacing: 14,
@@ -381,16 +285,16 @@ class _SettingsPageState extends State<SettingsPage> {
                 ],
               ),
             ),
-            _Row(
+            SettingRow(
               label: 'Backup',
               child: TextLink('Back up now', onTap: _backUp),
             ),
           ],
-          _Row(
+          SettingRow(
             label: 'Bookmarklet',
             child: TextLink('Copy it', onTap: _copyBookmarklet),
           ),
-          _Row(
+          SettingRow(
             label: 'Settings',
             child: TextLink(
               'Put every setting back as it came',
@@ -398,7 +302,7 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
           ),
           if (_dataNote case final note?)
-            _Row(
+            SettingRow(
               label: '',
               child: Text(note, style: look.type.small),
             ),
@@ -424,70 +328,4 @@ class _Heading extends StatelessWidget {
   @override
   Widget build(BuildContext context) =>
       Padding(padding: const EdgeInsets.only(top: 26, bottom: 8), child: CapsText(text));
-}
-
-/// A setting's name on the left, what it is set to on the right.
-class _Row extends StatelessWidget {
-  const _Row({required this.label, required this.child, this.note});
-
-  final String label;
-  final Widget child;
-  final String? note;
-
-  @override
-  Widget build(BuildContext context) {
-    final look = Look.of(context);
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 5),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(width: 170, child: Text(label, style: look.type.text)),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                child,
-                if (note case final note?)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 2),
-                    child: Text(note, style: look.type.small.copyWith(color: look.colors.faint)),
-                  ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// A setting chosen from a few words (see [Choices]).
-class _Choice<T> extends StatelessWidget {
-  const _Choice({
-    required this.label,
-    required this.options,
-    required this.chosen,
-    required this.onChoose,
-    this.note,
-    this.styleOf,
-  });
-
-  final String label;
-  final List<(T, String)> options;
-
-  /// Each option's own look, to show what it does (a font in that font).
-  final TextStyle Function(T)? styleOf;
-  final T chosen;
-  final void Function(T) onChoose;
-  final String? note;
-
-  @override
-  Widget build(BuildContext context) {
-    return _Row(
-      label: label,
-      note: note,
-      child: Choices<T>(options: options, chosen: chosen, onChoose: onChoose, styleOf: styleOf),
-    );
-  }
 }

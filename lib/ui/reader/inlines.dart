@@ -2,12 +2,12 @@
 /// of rich text.
 library;
 
+import 'package:cosmic_kit/cosmic_kit.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_math_fork/flutter_math.dart';
 
+import '../../core/appearance.dart';
 import '../../core/document.dart';
-import '../look.dart';
-import '../widgets.dart';
 import 'picture.dart';
 import 'scope.dart';
 
@@ -67,7 +67,7 @@ class _RichInlinesState extends State<RichInlines> {
   /// A formula that is part of a link: colored and underlined like the
   /// link's words, and followed on a click.
   Widget _linkedMath(String tex, Link link, ReaderScope scope, Look look) {
-    final accented = look.colors.accent != look.colors.ink;
+    final accented = look.colors.hasAccent;
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       onEnter: (_) => scope.onHoverLink(link.url),
@@ -78,13 +78,13 @@ class _RichInlinesState extends State<RichInlines> {
           decoration: BoxDecoration(
             border: Border(
               bottom: BorderSide(
-                color: accented ? look.colors.accent.withValues(alpha: 0.6) : look.colors.faint,
+                color: accented ? look.colors.accentText.withValues(alpha: 0.6) : look.colors.faint,
               ),
             ),
           ),
           child: MathText(
             tex,
-            style: accented ? widget.style.copyWith(color: look.colors.accent) : widget.style,
+            style: accented ? widget.style.copyWith(color: look.colors.accentText) : widget.style,
             display: false,
           ),
         ),
@@ -121,7 +121,7 @@ class _RichInlinesState extends State<RichInlines> {
     if (run.has(Marks.small)) style = style.copyWith(fontSize: widget.style.fontSize! * 0.85);
     if (run.has(Marks.code)) {
       style = style.copyWith(
-        fontFamily: look.appearance.figuresFont,
+        fontFamily: figuresFont,
         fontFamilyFallback: const [],
         fontSize: widget.style.fontSize! * 0.82,
         backgroundColor: look.colors.rule.withValues(alpha: 0.6),
@@ -131,11 +131,13 @@ class _RichInlinesState extends State<RichInlines> {
     if (link != null) {
       // With an accent, links take its color; without, only an underline
       // tells them apart.
-      final accented = look.colors.accent != look.colors.ink;
+      final accented = look.colors.hasAccent;
       style = style.copyWith(
-        color: accented ? look.colors.accent : null,
+        color: accented ? look.colors.accentText : null,
         decoration: TextDecoration.underline,
-        decorationColor: accented ? look.colors.accent.withValues(alpha: 0.6) : look.colors.faint,
+        decorationColor: accented
+            ? look.colors.accentText.withValues(alpha: 0.6)
+            : look.colors.faint,
         decorationThickness: 1,
       );
     }
@@ -239,7 +241,7 @@ class MathText extends StatelessWidget {
       onErrorFallback: (error) => Text(
         display ? tex : ' $tex ',
         style: style.copyWith(
-          fontFamily: look.appearance.figuresFont,
+          fontFamily: figuresFont,
           fontSize: style.fontSize! * 0.82,
           color: look.colors.detail,
         ),

@@ -3,6 +3,7 @@
 
 import 'dart:io';
 
+import 'package:cosmic_kit/cosmic_kit.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart' show KeyEventResult;
 import 'package:flutter_test/flutter_test.dart';
@@ -10,7 +11,6 @@ import 'package:larder/core/feed.dart';
 import 'package:larder/core/settings.dart';
 import 'package:larder/core/store.dart';
 import 'package:larder/platform/picture_cache.dart';
-import 'package:larder/platform/window.dart';
 import 'package:larder/ui/app_state.dart';
 import 'package:larder/ui/library.dart';
 import 'package:larder/ui/tab_session.dart';
@@ -156,13 +156,13 @@ void main() {
     );
     await withFile.changeSettings(
       withFile.settings.copyWith(
-        appearance: withFile.appearance.copyWith(theme: 'paper'),
+        appearance: withFile.appearance.copyWith(look: const LookSettings(theme: 'paper')),
         checkEvery: const Duration(hours: 1),
       ),
     );
-    expect(withFile.appearance.theme, 'paper');
+    expect(withFile.appearance.look.theme, 'paper');
     expect(app.library.checkEvery, const Duration(hours: 1));
-    expect(Settings.fromJsonText(file.readAsStringSync()).appearance.theme, 'paper');
+    expect(Settings.fromJsonText(file.readAsStringSync()).appearance.look.theme, 'paper');
     expect(withFile.dataFolder, folder.path);
 
     final copy = app.library.backUp('${folder.path}/backups');

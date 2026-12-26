@@ -3,7 +3,7 @@ library;
 
 import 'dart:io';
 
-import 'window.dart';
+import 'package:cosmic_kit/cosmic_kit.dart';
 
 /// ~/.local/share/larder (or under $XDG_DATA_HOME), made if missing.
 String dataFolder() {

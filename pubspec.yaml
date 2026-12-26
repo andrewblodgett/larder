@@ -7,6 +7,8 @@ environment:
   sdk: ^3.14.2
 
 dependencies:
+  cosmic_kit:
+    path: ../cosmic_kit
   crypto: ^3.0.8
   file_selector: ^1.1.0
   flutter:
@@ -24,9 +26,6 @@ dev_dependencies:
 
 flutter:
   uses-material-design: false
-  # COSMIC's own window button icons. See README, Icons.
-  assets:
-    - assets/icons/cosmic/
   # Fonts split in two (basic Latin, and an "Ext" family for the rest) are
   # subsets; the others are the projects' own files, whole. See README, Fonts.
   fonts:
