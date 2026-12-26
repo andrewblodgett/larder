@@ -509,7 +509,8 @@ link resolves, and every footnote reference finds its footnote.
      item title, text, small) and three colors (ink for what you read or
      act on, detail for what is about something else, faint for hints);
      posts keep their own font. A picture alone on a line shows full size
-     as a figure, and its title (xkcd's hovertext) becomes its caption.
+     as a figure, and its title (xkcd's hovertext) becomes its caption, unless
+     it only repeats the description and the post has more than the picture.
      The top bar is frosted over the reader. Settings gained Subscriptions:
      rename (schema 7 keeps your name apart from the feed's, so a feed
      renaming itself doesn't undo yours), levels, unsubscribing from several,

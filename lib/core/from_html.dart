@@ -30,7 +30,7 @@ Document documentFromHtml(String source, Uri postUrl) {
   _clean(root);
   final footnotes = _findFootnotes(root, postUrl);
   final converter = _Converter(postUrl, footnotes.refs);
-  final blocks = converter.topLevel(_unwrap(root.nodes));
+  final blocks = _comicCaptioned(converter.topLevel(_unwrap(root.nodes)));
   final notes = <String, Footnote>{
     for (final note in footnotes.notes)
       note.id: Footnote(
@@ -41,6 +41,16 @@ Document documentFromHtml(String source, Uri postUrl) {
   };
   return Document(blocks: blocks, footnotes: notes, anchors: converter.anchors);
 }
+
+/// [blocks], and if a picture is all there is (a comic), its pointing text as
+/// the caption, even one that repeats the description, as in xkcd's feed: the
+/// two then hold the joke, which nothing else would show.
+List<Block> _comicCaptioned(List<Block> blocks) => switch (blocks) {
+  [Figure(:final picture, caption: [])] when picture.title.isNotEmpty => [
+    Figure(picture, caption: [TextRun(picture.title)]),
+  ],
+  _ => blocks,
+};
 
 // --- 1. cleaning ---
 
@@ -537,7 +547,7 @@ class _Converter {
     return Picture(
       url: url,
       alt: alt,
-      title: _pointingText(img.attributes['title'], alt: alt),
+      title: _pointingText(img.attributes['title']),
       width: _number(img.attributes['width']),
       height: _number(img.attributes['height']),
       link: linkTo,
@@ -949,19 +959,18 @@ List<Inline> _trim(List<Inline> inlines) {
 }
 
 /// A figure of [picture]: under it [caption], or with none, the picture's
-/// pointing text (its title).
-Figure _figureOf(Picture picture, {List<Inline> caption = const []}) => Figure(
-  picture,
-  caption: caption.isNotEmpty || picture.title.isEmpty ? caption : [TextRun(picture.title)],
-);
+/// pointing text (its title), unless that is only its description again:
+/// blogging platforms fill in both with the same few words.
+Figure _figureOf(Picture picture, {List<Inline> caption = const []}) {
+  final saysMore = picture.title.isNotEmpty && picture.title != picture.alt;
+  return Figure(picture, caption: caption.isEmpty && saysMore ? [TextRun(picture.title)] : caption);
+}
 
-/// A picture's title, if it is worth showing: not empty, not its
-/// description again, not a file name.
-String _pointingText(String? title, {required String alt}) {
+/// A picture's title, if it is worth showing: not empty, not a file name.
+String _pointingText(String? title) {
   final text = (title ?? '').replaceAll(_whitespace, ' ').trim();
   final fileName = RegExp(r'^[\w.-]+\.(png|jpe?g|gif|webp|svg|avif)$', caseSensitive: false);
-  if (text.length < 3 || text == alt || fileName.hasMatch(text)) return '';
-  return text;
+  return text.length < 3 || fileName.hasMatch(text) ? '' : text;
 }
 
 /// [picture] with the link around it, if any.

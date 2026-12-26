@@ -343,11 +343,31 @@ void main() {
       expect(textOf([Paragraph(figure.caption)]), 'It turns out the sky is just very far away.');
     });
 
-    test('a title that repeats the description or is a file name is not a caption', () {
-      for (final title in ['Sky', 'sky_final.png']) {
-        final document = documentFromHtml('<img src="/sky.png" title="$title" alt="Sky">', url);
-        expect((document.blocks.single as Figure).caption, isEmpty, reason: title);
-      }
+    test('as a whole post, shows its title even where the description repeats it', () {
+      // As xkcd's feed has it.
+      const joke = 'Finally, we can add a third slit to all our tiny experiments.';
+      final document = documentFromHtml(
+        '<img src="https://imgs.xkcd.com/comics/slit.png" title="$joke" alt="$joke" />',
+        url,
+      );
+      final figure = document.blocks.single as Figure;
+      expect(textOf([Paragraph(figure.caption)]), joke);
+    });
+
+    test('in a longer post, a title that repeats the description is not a caption', () {
+      final document = documentFromHtml(
+        '<p>Look up.</p><p><img src="/sky.png" title="Sky" alt="Sky"></p>',
+        url,
+      );
+      expect((document.blocks.last as Figure).caption, isEmpty);
+    });
+
+    test('a title that is a file name is not a caption', () {
+      final document = documentFromHtml(
+        '<img src="/sky.png" title="sky_final.png" alt="Sky">',
+        url,
+      );
+      expect((document.blocks.single as Figure).caption, isEmpty);
     });
 
     test('stays among the words when its page says it is icon-sized', () {
