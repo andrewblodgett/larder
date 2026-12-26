@@ -234,6 +234,28 @@ void main() {
       store.saveFit('read time', '{"v":3}', adopted: false);
       expect(store.adoptedFit('read time'), '{"v":2}');
     });
+
+    test('old fits go, but only those of the same model', () {
+      store.saveFit('ranker', '{"v":0}');
+      for (var i = 0; i <= Store.fitsKept; i++) {
+        store.saveFit('read time', '{"v":$i}');
+      }
+      expect(store.adoptedFit('read time'), '{"v":${Store.fitsKept}}');
+      expect(store.adoptedFit('ranker'), '{"v":0}');
+    });
+  });
+
+  test("Home's order is kept, less posts whose blog has gone", () {
+    final kept = store.addBlog(feedUrl, feed([post('a'), post('b')]));
+    final gone = store.addBlog(Uri.parse('https://gone.example/feed'), feed([post('c')]));
+    final [a, b] = store.postsOf(kept).map((post) => post.id).toList();
+    final c = store.postsOf(gone).single.id;
+    store.saveHomeOrder([b, c, a]);
+    expect(store.homeOrder(), [b, c, a]);
+    store.removeBlog(gone);
+    expect(store.homeOrder(), [b, a]);
+    store.saveHomeOrder([c, a]);
+    expect(store.homeOrder(), [a]);
   });
 
   group('embeddings', () {
@@ -468,6 +490,7 @@ void main() {
       ..execute('DROP TRIGGER post_text_update')
       ..execute('DROP TRIGGER post_text_delete')
       ..execute('DROP TABLE saved')
+      ..execute('DROP TABLE home_order')
       ..execute('DROP INDEX events_by_kind')
       ..execute('ALTER TABLE posts DROP COLUMN counted')
       ..execute('ALTER TABLE posts DROP COLUMN embedded_with')

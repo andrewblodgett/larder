@@ -28,6 +28,7 @@ add_executable(${BINARY_NAME}
   "main.cc"
   "my_application.cc"
   "window_channel.cc"
+  "window_size.cc"
   "frost.cc"
   "${PROTOCOL_DIR}/ext-background-effect-v1-protocol.c"
   "${FLUTTER_MANAGED_DIR}/generated_plugin_registrant.cc"

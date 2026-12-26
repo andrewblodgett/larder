@@ -14,7 +14,7 @@ import '../core/larder_link.dart';
 import '../core/settings.dart';
 import '../core/themes.dart';
 import '../platform/autostart.dart';
-import '../platform/places.dart';
+import '../platform/open_outside.dart';
 import 'app_state.dart';
 import 'column.dart';
 import 'look.dart';

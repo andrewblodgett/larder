@@ -12,6 +12,11 @@ enum CosmicIcon {
   close;
 
   String get asset => 'assets/icons/cosmic/window-$name-symbolic.svg';
+
+  /// Reads every icon ahead of time, so that the window's buttons are there in
+  /// its first frame rather than a moment after.
+  static Future<void> loadAll() =>
+      Future.wait([for (final icon in values) SvgAssetLoader(icon.asset).loadBytes(null)]);
 }
 
 /// [icon] in one [color], in a square [size] wide. COSMIC draws its icons at 16,

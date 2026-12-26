@@ -2,6 +2,10 @@
 
 #include <string.h>
 
+#ifdef GDK_WINDOWING_WAYLAND
+#include <gdk/gdkwayland.h>
+#endif
+
 #include "frost.h"
 
 // Rounded corners, in logical pixels, when the window floats (not maximized,
@@ -12,6 +16,10 @@ static const int kDefaultCornerRadius = 10;
 
 // How long the app gets to save after the user closes the window from outside.
 static const guint kCloseGraceSeconds = 10;
+
+// How long the window keeps a size before it is saved, so that dragging an edge
+// saves once and not at every pixel.
+static const guint kSizeSettlesMs = 500;
 
 static const char* kDataKey = "larder-window-channel";
 
@@ -24,6 +32,8 @@ typedef struct {
   int corner_radius;  // while floating
   GdkWindowState state;
   int width, height;
+  WindowSize remembered;  // for the next run
+  guint size_timeout;     // the wait before saving it, while it runs
   GdkEvent* last_press;  // the pointer press a move or resize starts from
   gulong press_hook;
   gboolean may_close;
@@ -146,6 +156,21 @@ static gboolean on_delete(GtkWidget* widget, GdkEvent* event, gpointer data) {
   return TRUE;
 }
 
+// --- coming forward ---
+
+// A Wayland compositor gives a window focus only for something the user did.
+// `token` is its proof that they did: the launcher got it from the compositor
+// and gave it to the Larder it started, which handed it to this one.
+static void present(WindowChannel* self, const gchar* token) {
+#ifdef GDK_WINDOWING_WAYLAND
+  GdkDisplay* display = gtk_widget_get_display(GTK_WIDGET(self->window));
+  if (token != nullptr && GDK_IS_WAYLAND_DISPLAY(display)) {
+    gdk_wayland_display_set_startup_notification_id(display, token);
+  }
+#endif
+  gtk_window_present(self->window);
+}
+
 // --- opening links ---
 
 // Opens `uri` in the app the desktop has chosen for it (the browser, for a web
@@ -193,7 +218,8 @@ static FlMethodResponse* handle(WindowChannel* self, const gchar* method, FlValu
   } else if (strcmp(method, "minimize") == 0) {
     gtk_window_iconify(self->window);
   } else if (strcmp(method, "present") == 0) {
-    gtk_window_present(self->window);
+    gboolean has_token = args != nullptr && fl_value_get_type(args) == FL_VALUE_TYPE_STRING;
+    present(self, has_token ? fl_value_get_string(args) : nullptr);
   } else if (strcmp(method, "toggleMaximize") == 0) {
     if (self->state & GDK_WINDOW_STATE_MAXIMIZED) {
       gtk_window_unmaximize(self->window);
@@ -243,9 +269,34 @@ static void on_method_call(FlMethodChannel* channel, FlMethodCall* call, gpointe
 
 // --- following the window ---
 
+static gboolean save_size(gpointer data) {
+  WindowChannel* self = static_cast<WindowChannel*>(data);
+  self->size_timeout = 0;  // this source ends when it returns
+  window_size_save(&self->remembered);
+  return G_SOURCE_REMOVE;
+}
+
+static void remember_size(WindowChannel* self) {
+  WindowSize size = self->remembered;
+  size.maximized = (self->state & GDK_WINDOW_STATE_MAXIMIZED) != 0;
+  // Maximized, tiled or full screen, its size is the screen's, not its own.
+  if (!(self->state & kEdgeToEdge) && self->width > 0) {
+    size.width = self->width;
+    size.height = self->height;
+  }
+  if (size.width == self->remembered.width && size.height == self->remembered.height &&
+      size.maximized == self->remembered.maximized) {
+    return;
+  }
+  self->remembered = size;
+  g_clear_handle_id(&self->size_timeout, g_source_remove);
+  self->size_timeout = g_timeout_add(kSizeSettlesMs, save_size, self);
+}
+
 static gboolean on_state_changed(GtkWidget* widget, GdkEventWindowState* event, gpointer data) {
   WindowChannel* self = static_cast<WindowChannel*>(data);
   self->state = event->new_window_state;
+  remember_size(self);
   update_frost(self);
   send_state(self);
   return FALSE;
@@ -256,6 +307,7 @@ static void on_size_allocate(GtkWidget* widget, GdkRectangle* allocation, gpoint
   if (allocation->width == self->width && allocation->height == self->height) return;
   self->width = allocation->width;
   self->height = allocation->height;
+  remember_size(self);
   update_frost(self);
 }
 
@@ -269,18 +321,23 @@ static void window_channel_free(gpointer data) {
   g_signal_remove_emission_hook(g_signal_lookup("button-press-event", GTK_TYPE_WIDGET),
                                 self->press_hook);
   g_clear_handle_id(&self->close_timeout, g_source_remove);
+  if (self->size_timeout != 0) {
+    g_clear_handle_id(&self->size_timeout, g_source_remove);
+    window_size_save(&self->remembered);
+  }
   g_clear_pointer(&self->last_press, gdk_event_free);
   g_clear_pointer(&self->frost, frost_free);
   g_clear_object(&self->channel);
   g_free(self);
 }
 
-void window_channel_attach(GtkWindow* window, FlView* view) {
+void window_channel_attach(GtkWindow* window, FlView* view, WindowSize size) {
   WindowChannel* self = g_new0(WindowChannel, 1);
   self->window = window;
   self->view = view;
   self->frost = frost_new(window);
   self->corner_radius = kDefaultCornerRadius;
+  self->remembered = size;
 
   FlBinaryMessenger* messenger = fl_engine_get_binary_messenger(fl_view_get_engine(view));
   g_autoptr(FlStandardMethodCodec) codec = fl_standard_method_codec_new();

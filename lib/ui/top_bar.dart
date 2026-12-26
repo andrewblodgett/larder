@@ -78,7 +78,11 @@ class TopBar extends StatelessWidget {
             child: narrow && fieldOpen ? null : TabStrip(app: app, height: topBarHeight),
           ),
         ),
-        if (app.library.refreshing && !narrow) Text('checking blogs…', style: look.type.small),
+        if (app.library.refreshing && !narrow)
+          Text('checking blogs…', style: look.type.small)
+        // Not over a post, where it would only pull you away from it.
+        else if (app.library.newPostsWaiting && app.reading == null && !tiny)
+          TextLink('Show new posts', onTap: app.showNewPosts),
         const SizedBox(width: 16),
         SubscribeField(app: app, open: fieldOpen, showLink: fieldOpen || !tiny),
         const SizedBox(width: 18),

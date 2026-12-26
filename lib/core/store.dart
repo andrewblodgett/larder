@@ -20,7 +20,7 @@ import 'search.dart';
 import 'text.dart';
 
 /// Bumped whenever the schema changes; [Store] upgrades older files step by step.
-const schemaVersion = 8;
+const schemaVersion = 9;
 
 /// What came of looking at a post's page for the rest of its text.
 enum ArticleState {
@@ -352,6 +352,15 @@ class Store {
       // Whether the posts show the article each links to (Blog.fetchLinks).
       _db.execute('ALTER TABLE feeds ADD COLUMN fetch_links INTEGER NOT NULL DEFAULT 0');
     });
+    _step(9, () {
+      // Home's order as the ranker last drew it, to show as Larder starts.
+      _db.execute('''
+        CREATE TABLE home_order (
+          post_id INTEGER PRIMARY KEY REFERENCES posts(id) ON DELETE CASCADE,
+          place INTEGER NOT NULL
+        )
+      ''');
+    });
   }
 
   /// Runs one upgrade, to [version], if the file is older: all of it or
@@ -359,10 +368,17 @@ class Store {
   /// (which would fail the next start, half-upgraded).
   void _step(int version, void Function() upgrade) {
     if (_db.userVersion >= version) return;
-    _db.execute('BEGIN');
-    try {
+    _inTransaction(() {
       upgrade();
       _db.userVersion = version;
+    });
+  }
+
+  /// Runs [change] so that all of it is kept, or if it throws, none.
+  void _inTransaction(void Function() change) {
+    _db.execute('BEGIN');
+    try {
+      change();
       _db.execute('COMMIT');
     } catch (_) {
       _db.execute('ROLLBACK');
@@ -426,8 +442,7 @@ class Store {
   /// in the feed: what dropped out of it keeps the article). That refresh
   /// asks for the whole feed, since one with nothing new would send no text.
   void setFetchLinks(int blogId, bool fetchLinks) {
-    _db.execute('BEGIN');
-    try {
+    _inTransaction(() {
       _db.execute(
         'UPDATE feeds SET fetch_links = ?, etag = NULL, last_modified = NULL WHERE id = ?',
         [if (fetchLinks) 1 else 0, blogId],
@@ -438,11 +453,7 @@ class Store {
             : "UPDATE posts SET article = NULL WHERE feed_id = ? AND article = 'linked'",
         [blogId],
       );
-      _db.execute('COMMIT');
-    } catch (_) {
-      _db.execute('ROLLBACK');
-      rethrow;
-    }
+    });
   }
 
   /// Gives [blogId] your own [name], or with null or blank, its feed's title
@@ -552,31 +563,28 @@ class Store {
                              THEN posts.embedded_with END,
         article = CASE WHEN $_fetched OR posts.html = excluded.html THEN posts.article END
     ''');
-    _db.execute('BEGIN');
     try {
-      for (final post in posts) {
-        final counted = counts[post.guid];
-        final c = counted ?? ContentCounts.none;
-        insert.execute([
-          blogId,
-          post.guid,
-          post.title.isEmpty ? '(untitled)' : post.title,
-          post.url?.toString(),
-          math.min(post.published?.millisecondsSinceEpoch ?? seen, seen),
-          post.html,
-          wordCount(post.html),
-          seen,
-          c.pictures,
-          c.tables,
-          c.equations,
-          c.code,
-          counted == null ? 0 : 1,
-        ]);
-      }
-      _db.execute('COMMIT');
-    } catch (_) {
-      _db.execute('ROLLBACK');
-      rethrow;
+      _inTransaction(() {
+        for (final post in posts) {
+          final counted = counts[post.guid];
+          final c = counted ?? ContentCounts.none;
+          insert.execute([
+            blogId,
+            post.guid,
+            post.title.isEmpty ? '(untitled)' : post.title,
+            post.url?.toString(),
+            math.min(post.published?.millisecondsSinceEpoch ?? seen, seen),
+            post.html,
+            wordCount(post.html),
+            seen,
+            c.pictures,
+            c.tables,
+            c.equations,
+            c.code,
+            counted == null ? 0 : 1,
+          ]);
+        }
+      });
     } finally {
       insert.close();
     }
@@ -712,8 +720,7 @@ class Store {
   ];
 
   void saveCounts(Map<int, ContentCounts> counts) {
-    _db.execute('BEGIN');
-    try {
+    _inTransaction(() {
       for (final MapEntry(key: id, value: c) in counts.entries) {
         _db.execute(
           'UPDATE posts SET picture_count = ?, table_count = ?, equation_count = ?, '
@@ -721,11 +728,7 @@ class Store {
           [c.pictures, c.tables, c.equations, c.code, id],
         );
       }
-      _db.execute('COMMIT');
-    } catch (_) {
-      _db.execute('ROLLBACK');
-      rethrow;
-    }
+    });
   }
 
   // --- what posts are about ---
@@ -989,11 +992,38 @@ class Store {
 
   /// Keeps a fitted model ([model] names which: "read time", later "ranker"),
   /// as JSON, with how it did on held-out data and whether it is in use.
-  void saveFit(String model, String fitted, {String heldOut = '{}', bool adopted = true}) =>
-      _db.execute(
-        'INSERT INTO fits (at, model, hyperparameters, held_out, adopted) VALUES (?, ?, ?, ?, ?)',
-        [DateTime.now().millisecondsSinceEpoch, model, fitted, heldOut, adopted ? 1 : 0],
-      );
+  void saveFit(String model, String fitted, {String heldOut = '{}', bool adopted = true}) {
+    _db.execute(
+      'INSERT INTO fits (at, model, hyperparameters, held_out, adopted) VALUES (?, ?, ?, ?, ?)',
+      [DateTime.now().millisecondsSinceEpoch, model, fitted, heldOut, adopted ? 1 : 0],
+    );
+    _db.execute(
+      'DELETE FROM fits WHERE model = ?1 AND id NOT IN '
+      '(SELECT id FROM fits WHERE model = ?1 ORDER BY id DESC LIMIT ?2)',
+      [model, fitsKept],
+    );
+  }
+
+  /// How many fits of each model are kept: there are several a day.
+  static const fitsKept = 200;
+
+  /// Keeps [postIds] as Home's order, for the next start.
+  void saveHomeOrder(List<int> postIds) => _inTransaction(() {
+    _db.execute('DELETE FROM home_order');
+    for (final (place, id) in postIds.indexed) {
+      // Only if it still exists: its blog may have gone as the order was drawn.
+      _db.execute('INSERT INTO home_order (post_id, place) SELECT id, ? FROM posts WHERE id = ?', [
+        place,
+        id,
+      ]);
+    }
+  });
+
+  /// Home's order as last saved, less posts since removed.
+  List<int> homeOrder() => [
+    for (final row in _db.select('SELECT post_id FROM home_order ORDER BY place'))
+      row['post_id'] as int,
+  ];
 
   /// The newest fit of [model] that was put in use, as saved.
   String? adoptedFit(String model) =>

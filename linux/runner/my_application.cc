@@ -7,6 +7,7 @@
 
 #include "flutter/generated_plugin_registrant.h"
 #include "window_channel.h"
+#include "window_size.h"
 
 struct _MyApplication {
   GtkApplication parent_instance;
@@ -57,7 +58,9 @@ static void my_application_activate(GApplication* application) {
   GtkWindow* window =
       GTK_WINDOW(gtk_application_window_new(GTK_APPLICATION(application)));
   gtk_window_set_title(window, "Larder");
-  gtk_window_set_default_size(window, 1200, 800);
+  const WindowSize size = window_size_load();
+  gtk_window_set_default_size(window, size.width, size.height);
+  if (size.maximized) gtk_window_maximize(window);
   GdkGeometry smallest = {};
   smallest.min_width = 520;
   smallest.min_height = 360;
@@ -87,7 +90,7 @@ static void my_application_activate(GApplication* application) {
   keep_compositor_title_bar_off(window);
 
   fl_register_plugins(FL_PLUGIN_REGISTRY(view));
-  window_channel_attach(window, view);
+  window_channel_attach(window, view, size);
 
   gtk_widget_grab_focus(GTK_WIDGET(view));
 }

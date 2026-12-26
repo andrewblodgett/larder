@@ -155,13 +155,19 @@ class AppState extends ChangeNotifier {
   /// Every command, with its keys: [onKey] and the palette read this.
   late final List<Command> commands = buildCommands(this);
 
-  Future<void> start() async {
+  /// Gives the window its frost and corners. Called before it first shows.
+  Future<void> dressWindow() async {
     await window.connect();
     await window.setFrost(appearance.frost);
+    await _roundCornersLikeDesktop();
+  }
+
+  /// Starts what goes on while Larder is open: following the desktop's theme
+  /// and checking the blogs.
+  void start() {
     desktop
       ..addListener(_roundCornersLikeDesktop)
       ..watch();
-    await _roundCornersLikeDesktop();
     library.startRefreshing();
     unawaited(pictures.prune());
   }
@@ -340,6 +346,9 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  /// Coming back to the window after using another: to Home, if it shows.
+  void windowReturned() => _arrived();
+
   /// Coming back to a page: Home may take its order again, if it is old.
   void _arrived() {
     if (_page == LarderPage.home && _blogPage == null && _reading == null) {
@@ -382,22 +391,32 @@ class AppState extends ChangeNotifier {
 
   /// Checks every blog because you asked, even one being left alone for a
   /// while after failing.
-  void checkBlogsNow() => unawaited(library.refresh(evenBackingOff: true));
+  void checkBlogsNow() => unawaited(library.refresh(asked: true));
+
+  /// Shows Home with the posts that have come since Larder started.
+  void showNewPosts() {
+    library.showNewPosts();
+    show(LarderPage.home);
+  }
 
   /// An address a `larder://subscribe` link brought, waiting for the
   /// subscribe field to look it up (it sets this back to null when it does).
   final linkedAddress = ValueNotifier<Uri?>(null);
 
-  /// Acts on what Larder was started with, or what a later launch handed
-  /// over: a `larder://subscribe` link puts its address in the subscribe
-  /// field, which looks it up, and brings the window forward. Anything else
-  /// is ignored.
+  /// Larder was started again while running, by its launcher or a
+  /// `larder://` link: the window you have comes forward.
+  void launchedAgain(Launch launch) {
+    handleArguments(launch.arguments);
+    unawaited(window.present(activationToken: launch.activationToken));
+  }
+
+  /// Acts on what Larder was started with: a `larder://subscribe` link puts
+  /// its address in the subscribe field, which looks it up. Anything else is
+  /// ignored.
   void handleArguments(List<String> arguments) {
     for (final argument in arguments) {
       final address = subscribeAddress(argument);
-      if (address == null) continue;
-      linkedAddress.value = address;
-      unawaited(window.present());
+      if (address != null) linkedAddress.value = address;
     }
   }
 

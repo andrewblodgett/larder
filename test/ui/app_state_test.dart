@@ -10,6 +10,7 @@ import 'package:larder/core/feed.dart';
 import 'package:larder/core/settings.dart';
 import 'package:larder/core/store.dart';
 import 'package:larder/platform/picture_cache.dart';
+import 'package:larder/platform/single_instance.dart';
 import 'package:larder/platform/window.dart';
 import 'package:larder/ui/app_state.dart';
 import 'package:larder/ui/library.dart';
@@ -110,6 +111,20 @@ void main() {
 
     app.handleArguments(['larder://subscribe?url=https%3A%2F%2Fbob.example%2Fpost']);
     expect(app.linkedAddress.value, Uri.parse('https://bob.example/post'));
+  });
+
+  test('starting Larder again brings its window forward, with the launch as proof', () async {
+    final calls = <(String, Object?)>[];
+    const channel = MethodChannel('larder/window');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+      ..setMockMethodCallHandler(channel, (call) async {
+        calls.add((call.method, call.arguments));
+        return null;
+      });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    app.launchedAgain(const Launch([], activationToken: 'token-1'));
+    await Future<void>.delayed(Duration.zero);
+    expect(calls, [('present', 'token-1')]);
   });
 
   group('commands', () {
@@ -298,6 +313,7 @@ void main() {
       after.openPost(posts[1]);
       expect(after.readingRestored, isFalse);
       expect(app.library.store.postsWithIds([posts[1].id]).single.read, isTrue);
+      await after.tabsSaved; // before the folder goes
     });
 
     test('with "read means read for 10 seconds", opening alone leaves a post unread', () async {

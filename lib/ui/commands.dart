@@ -9,7 +9,7 @@ library;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
-import '../platform/places.dart';
+import '../platform/open_outside.dart';
 import 'app_state.dart';
 
 /// One key with its modifiers, matched exactly: Ctrl+P is not Ctrl+Shift+P.

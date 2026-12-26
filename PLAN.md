@@ -91,7 +91,8 @@ No HTTP package; `dart:io` HttpClient covers conditional GET.
 | `events` | post_id, kind (impression / open / scroll / dwell / close), timestamp, value |
 | `ratings` | post_id, stars (0.5 to 5), timestamp |
 | `positions` | post_id, paragraph_index, offset_in_paragraph |
-| `fits` | timestamp, model (ranker / read time), hyperparameters, held-out scores, adopted |
+| `home_order` | post_id, place: Home as last drawn, shown as Larder starts |
+| `fits` | timestamp, model (ranker / read time), hyperparameters, held-out scores, adopted (the last 200 of each model) |
 
 Every signal is stored as a raw event, and scores are derived from events. That way
 the scoring math can change later without losing history. This is the most
@@ -527,6 +528,15 @@ link resolves, and every footnote reference finds its footnote.
      field folds to a link while posts are open. The window's buttons use
      COSMIC's own icons at libcosmic's sizes. The noise rules in §5 date from
      here, and so does not holding being offline against the blogs.
+   - Starting: Home opens in the order it was last drawn (schema 9), where it
+     used to open newest first and rearrange twice. It takes one new order
+     when the first check of the blogs and the first fit are both done, if
+     nobody has touched Home; otherwise the order waits behind a "Show new
+     posts" link, with no count. Coming back to the window after an hour takes
+     the order again, as coming back to Home does. Frost, corners and the
+     window's icons are ready before the first frame. The window keeps its
+     size (`window.ini`, written by the runner). A second launch hands its
+     activation token to the first, whose window comes forward.
 
 The ranker is fifth on purpose. It needs real reading data, and steps 1 to 4 give
 you a reader worth using while that data accumulates.

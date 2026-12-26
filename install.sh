@@ -40,6 +40,7 @@ Comment=A calm feed reader for the blogs you follow
 Exec="$app/larder" %u
 Icon=application-rss+xml
 Terminal=false
+StartupNotify=true
 Categories=Network;News;
 StartupWMClass=$id
 MimeType=x-scheme-handler/larder;
