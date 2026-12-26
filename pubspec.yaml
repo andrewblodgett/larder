@@ -8,7 +8,7 @@ environment:
 
 dependencies:
   cosmic_kit:
-    path: ../cosmic_kit
+    path: packages/cosmic_kit
   crypto: ^3.0.8
   file_selector: ^1.1.0
   flutter:

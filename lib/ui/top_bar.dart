@@ -28,7 +28,7 @@ class TopBar extends StatelessWidget {
       child: LayoutBuilder(
         builder: (context, constraints) => ListenableBuilder(
           listenable: Listenable.merge([app, app.library]),
-          builder: (context, _) => _contents(look, constraints.maxWidth),
+          builder: (context, _) => _contents(look, TitleBarStyle.of(context), constraints.maxWidth),
         ),
       ),
     );
@@ -38,23 +38,28 @@ class TopBar extends StatelessWidget {
   /// as three tabs, so it folds to a link while posts are open or the window
   /// is narrow; opened in a narrow window, it takes the place of the pages and
   /// tabs until you are done.
-  Widget _contents(Look look, double width) {
+  Widget _contents(Look look, TitleBarStyle style, double width) {
     final em = look.type.text.fontSize!;
     final narrow = width < em * 52, tiny = width < em * 42;
     final fieldOpen = app.subscribing || (app.tabs.isEmpty && !narrow);
+    final showLink = fieldOpen || !tiny;
     return Row(
       children: [
-        const SizedBox(width: 12),
-        if (!(narrow && fieldOpen)) ..._pages(look),
+        const SizedBox(width: 7),
+        if (!(narrow && fieldOpen)) _pages(look),
         Expanded(
           child: Align(
             alignment: Alignment.centerLeft,
-            child: narrow && fieldOpen ? null : TabStrip(app: app, height: titleBarHeight),
+            child: narrow && fieldOpen ? null : TabStrip(app: app, height: look.titleBarHeight),
           ),
         ),
-        if (app.library.refreshing && !narrow) Text('checking blogs…', style: look.type.small),
-        const SizedBox(width: 16),
-        SubscribeField(app: app, open: fieldOpen, showLink: fieldOpen || !tiny),
+        if (app.library.refreshing && !narrow)
+          Text('checking blogs…', style: style.text)
+        // Not over a post, where it would only pull you away from it.
+        else if (app.library.newPostsWaiting && app.reading == null && !tiny)
+          TextLink('Show new posts', style: style.control, onTap: app.showNewPosts),
+        SizedBox(width: showLink ? 16 : 0),
+        SubscribeField(app: app, open: fieldOpen, showLink: showLink),
         const SizedBox(width: 18),
         BarTab(
           label: LarderPage.settings.title,
@@ -68,54 +73,21 @@ class TopBar extends StatelessWidget {
   }
 
   /// The pages' names, and a rule before the tabs if there are any.
-  List<Widget> _pages(Look look) => [
-    for (final page in LarderPage.values)
-      if (page != LarderPage.settings)
-        BarTab(
-          label: page.title,
-          selected: app.page == page && app.reading == null,
-          onTap: () => app.show(page),
-        ),
-    if (app.tabs.isNotEmpty)
-      Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8),
-        child: SizedBox(width: 1, height: 16, child: ColoredBox(color: look.colors.rule)),
-      ),
-  ];
-}
-
-/// A page's name in the bar, underlined while it is the page showing.
-class BarTab extends StatelessWidget {
-  const BarTab({super.key, required this.label, required this.selected, required this.onTap});
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final look = Look.of(context);
-    return Clickable(
-      onTap: onTap,
-      builder: (context, hovered, focused) => Container(
-        height: titleBarHeight,
-        padding: const EdgeInsets.symmetric(horizontal: 10),
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          border: Border(
-            bottom: BorderSide(
-              color: selected ? look.colors.accent : const Color(0x00000000),
-              width: 1.5,
-            ),
+  Widget _pages(Look look) => Row(
+    spacing: 4,
+    children: [
+      for (final page in LarderPage.values)
+        if (page != LarderPage.settings)
+          BarTab(
+            label: page.title,
+            selected: app.page == page && app.reading == null,
+            onTap: () => app.show(page),
           ),
+      if (app.tabs.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          child: SizedBox(width: 1, height: 16, child: ColoredBox(color: look.colors.rule)),
         ),
-        child: Text(
-          label,
-          style: look.type.text.copyWith(
-            color: selected || hovered || focused ? look.colors.ink : look.colors.detail,
-          ),
-        ),
-      ),
-    );
-  }
+    ],
+  );
 }

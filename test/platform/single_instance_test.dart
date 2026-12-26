@@ -14,16 +14,19 @@ void main() {
   tearDown(() => folder.deleteSync(recursive: true));
 
   test('the first claims; a later one hands its arguments over', () async {
-    final received = Completer<List<String>>();
-    final first = await SingleInstance.claim(path, const [], onArguments: received.complete);
+    final received = Completer<Launch>();
+    final first = await SingleInstance.claim(path, const [], onLaunch: received.complete);
     expect(first, isNotNull);
-    final second = await SingleInstance.claim(path, const [
-      'larder://subscribe?url=https%3A%2F%2Fexample.com',
-    ], onArguments: (_) => fail('the second should not listen'));
+    final second = await SingleInstance.claim(
+      path,
+      const ['larder://subscribe?url=https%3A%2F%2Fexample.com'],
+      activationToken: 'token-1',
+      onLaunch: (_) => fail('the second should not listen'),
+    );
     expect(second, isNull);
-    expect(await received.future.timeout(const Duration(seconds: 5)), [
-      'larder://subscribe?url=https%3A%2F%2Fexample.com',
-    ]);
+    final launch = await received.future.timeout(const Duration(seconds: 5));
+    expect(launch.arguments, ['larder://subscribe?url=https%3A%2F%2Fexample.com']);
+    expect(launch.activationToken, 'token-1');
     await first!.close();
     expect(File(path).existsSync(), isFalse);
   });
@@ -38,7 +41,7 @@ void main() {
     if (!File(path).existsSync()) {
       File(path).writeAsStringSync('');
     }
-    final instance = await SingleInstance.claim(path, const [], onArguments: (_) {});
+    final instance = await SingleInstance.claim(path, const [], onLaunch: (_) {});
     expect(instance, isNotNull);
     await instance!.close();
   });

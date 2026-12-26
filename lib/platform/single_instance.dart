@@ -2,6 +2,10 @@
 /// `larder://` link (and every click on the launcher); the first one listens
 /// on a Unix socket, and a later one hands its arguments over and exits, so
 /// two copies never write the same database.
+///
+/// The later one also hands over its activation token, if the desktop gave it
+/// one: a Wayland compositor's proof that you started it, without which it
+/// would not let the first one's window come forward.
 library;
 
 import 'dart:async';
@@ -17,21 +21,37 @@ String socketPath(String dataFolder) {
       : '$dataFolder/larder.sock';
 }
 
+/// What a later launch handed over.
+class Launch {
+  const Launch(this.arguments, {this.activationToken});
+
+  final List<String> arguments;
+  final String? activationToken;
+}
+
 class SingleInstance {
   SingleInstance._(this._server, this._path);
 
+  /// Marks the activation token among the arguments sent. It travels as one of
+  /// them so that a Larder from before tokens, still running after an update,
+  /// ignores it and reads the rest.
+  static const _tokenMark = '--activation-token=';
+
   /// Hands [arguments] to a Larder already running at [path] and returns
   /// null, or, if none is, starts listening there and returns the instance,
-  /// which calls [onArguments] with what later launches send.
+  /// which calls [onLaunch] with what later launches send.
   static Future<SingleInstance?> claim(
     String path,
     List<String> arguments, {
-    required void Function(List<String>) onArguments,
+    String? activationToken,
+    required void Function(Launch) onLaunch,
   }) async {
     final address = InternetAddress(path, type: InternetAddressType.unix);
     try {
       final socket = await Socket.connect(address, 0, timeout: const Duration(seconds: 2));
-      socket.write(jsonEncode(arguments));
+      socket.write(
+        jsonEncode([...arguments, if (activationToken != null) '$_tokenMark$activationToken']),
+      );
       await socket.flush();
       await socket.close();
       return null;
@@ -47,7 +67,7 @@ class SingleInstance {
       try {
         final text = await utf8.decoder.bind(client).join();
         final message = jsonDecode(text);
-        if (message is List) onArguments([for (final part in message) '$part']);
+        if (message is List) onLaunch(_launch([for (final part in message) '$part']));
       } on FormatException {
         // Not from Larder: ignore it.
       } finally {
@@ -56,6 +76,17 @@ class SingleInstance {
     });
     return instance;
   }
+
+  static Launch _launch(List<String> sent) => Launch(
+    [
+      for (final part in sent)
+        if (!part.startsWith(_tokenMark)) part,
+    ],
+    activationToken: sent
+        .where((part) => part.startsWith(_tokenMark))
+        .firstOrNull
+        ?.substring(_tokenMark.length),
+  );
 
   final ServerSocket _server;
   final String _path;

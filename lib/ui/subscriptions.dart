@@ -17,9 +17,7 @@ import '../core/opml.dart';
 import '../core/store.dart';
 import 'app_state.dart';
 import 'level_choice.dart';
-import 'library.dart';
-
-const _opmlFiles = XTypeGroup(label: 'OPML', extensions: ['opml', 'xml']);
+import 'opml_import.dart';
 
 class Subscriptions extends StatefulWidget {
   const Subscriptions({super.key, required this.app});
@@ -48,32 +46,20 @@ class _SubscriptionsState extends State<Subscriptions> {
   }
 
   Future<void> _import() async {
-    final file = await openFile(acceptedTypeGroups: [_opmlFiles]);
-    if (file == null) return;
-    final List<OpmlFeed> feeds;
-    try {
-      feeds = readOpml(await file.readAsString());
-    } on FormatException catch (error) {
-      _say('Could not import ${file.name}. ${error.message}');
-      return;
-    } on FileSystemException catch (error) {
-      _say('Could not read ${file.name}: ${error.message}');
-      return;
-    }
-    final outcome = await _app.library.importFeeds(feeds);
-    _say(_importNote(outcome));
+    final note = await importOpml(_app.library);
+    if (note != null) _say(note);
   }
 
   Future<void> _export() async {
     final where = await getSaveLocation(
-      acceptedTypeGroups: [_opmlFiles],
+      acceptedTypeGroups: [opmlFiles],
       suggestedName: 'larder-subscriptions.opml',
     );
     if (where == null) return;
     final feeds = _app.library.feedsToExport();
     try {
       await File(where.path).writeAsString(writeOpml(feeds, title: 'Larder subscriptions'));
-      _say('Saved ${_count(feeds.length)} to ${where.path}');
+      _say('Saved ${countOfBlogs(feeds.length)} to ${where.path}');
     } on FileSystemException catch (error) {
       _say('Could not save there: ${error.message}');
     }
@@ -93,9 +79,7 @@ class _SubscriptionsState extends State<Subscriptions> {
         // A blog unsubscribed some other way is no longer tickable.
         _ticked.retainAll({for (final blog in blogs) blog.id});
         final importing = _app.library.importing.value;
-        final note = importing == null
-            ? _note
-            : 'Following ${importing.done} of ${importing.total} new feeds…';
+        final note = importing == null ? _note : importProgress(importing);
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -108,8 +92,8 @@ class _SubscriptionsState extends State<Subscriptions> {
                   ConfirmLink(
                     // A new choice of blogs asks again.
                     key: ValueKey((_ticked.toList()..sort()).join(',')),
-                    'Unsubscribe from ${_count(_ticked.length)}',
-                    confirm: 'Click again to unsubscribe from ${_count(_ticked.length)}',
+                    'Unsubscribe from ${countOfBlogs(_ticked.length)}',
+                    confirm: 'Click again to unsubscribe from ${countOfBlogs(_ticked.length)}',
                     onConfirmed: _unsubscribeTicked,
                   ),
               ],
@@ -139,20 +123,6 @@ class _SubscriptionsState extends State<Subscriptions> {
     );
   }
 }
-
-String _count(int blogs) => blogs == 1 ? '1 blog' : '$blogs blogs';
-
-String _importNote(ImportOutcome outcome) {
-  final parts = [
-    'Followed ${_count(outcome.added)}',
-    if (outcome.already > 0) '${_count(outcome.already)} you already follow',
-    if (outcome.failed.isNotEmpty)
-      'could not follow ${outcome.failed.map((failure) => _nameOf(failure.$1)).join(', ')}',
-  ];
-  return '${parts.join('; ')}.';
-}
-
-String _nameOf(OpmlFeed feed) => feed.title.isEmpty ? '${feed.feedUrl}' : feed.title;
 
 /// One blog: a tick box, its name (click to rename), when it last posted or
 /// why it could not be checked, its level, and Unsubscribe.

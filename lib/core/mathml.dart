@@ -36,13 +36,14 @@ String _tex(dom.Node node) {
       final index = children.length > 1 ? _tex(children[1]) : '';
       return '\\sqrt[$index]${part(0)}';
     case 'mover':
-      return '\\overset${part(1)}${part(0)}';
+      final accent = children.length > 1 ? _accents[children[1].text.trim()] : null;
+      return accent == null ? '\\overset${part(1)}${part(0)}' : '$accent${part(0)}';
     case 'munder':
       return '\\underset${part(1)}${part(0)}';
     case 'munderover':
       return '${part(0)}_${part(1)}^${part(2)}';
     case 'mtext':
-      return '\\text{${node.text}}';
+      return '\\text{${_escape(node.text)}}';
     case 'mspace':
       return r'\ ';
     case 'annotation' || 'annotation-xml':
@@ -50,8 +51,19 @@ String _tex(dom.Node node) {
     case 'semantics':
       // The first child is the formula; the rest are annotations.
       return children.isEmpty ? '' : _tex(children.first);
-    case 'mi' || 'mn' || 'mo':
+    case 'mi':
+      return _identifier(node.text.trim());
+    case 'mn' || 'mo':
       return _symbol(node.text.trim());
+    case 'mtable':
+      return '\\begin{matrix}${children.map(_tex).join(r' \\ ')}\\end{matrix}';
+    case 'mtr' || 'mlabeledtr':
+      return children.map(_tex).join(' & ');
+    case 'mfenced':
+      final attributes = node.attributes;
+      final separator = _symbol((attributes['separators'] ?? ',').trim());
+      final open = _symbol(attributes['open'] ?? '('), close = _symbol(attributes['close'] ?? ')');
+      return '$open${children.map(_tex).join(separator)}$close';
     default: // math, mrow, mstyle, mpadded and the rest: their parts in a row
       return _all(node);
   }
@@ -62,13 +74,30 @@ String _all(dom.Element element) => element.nodes.map(_tex).join(' ').trim();
 /// [element] as one TeX argument.
 String _group(dom.Element element) => '{${_tex(element)}}';
 
+/// A name: one letter is a variable, set in italics, while a longer one is a
+/// function's (sin, log), set upright.
+String _identifier(String text) => text.length > 1 && RegExp(r'^[A-Za-z]+$').hasMatch(text)
+    ? '\\operatorname{$text}'
+    : _symbol(text);
+
 /// What TeX writes as a command, the rest as it is.
 String _symbol(String text) => _symbols[text] ?? _escape(text);
 
-String _escape(String text) => text.replaceAllMapped(RegExp(r'[{}%#&$_^\\]'), (match) {
-  final character = match[0]!;
-  return character == r'\' ? r'\backslash ' : '\\$character';
-});
+String _escape(String text) => text.replaceAllMapped(
+  RegExp(r'[{}%#&$_^\\]'),
+  (match) => switch (match[0]!) {
+    r'\' => r'\backslash ',
+    // \^ would put a hat on what follows.
+    '^' => r'\text{\textasciicircum}',
+    final character => '\\$character',
+  },
+);
+
+/// The marks set over a symbol that TeX has commands for.
+const _accents = {
+  '^': r'\hat', 'ˆ': r'\hat', '~': r'\tilde', '˜': r'\tilde', '¯': r'\bar', '‾': r'\bar', //
+  '→': r'\vec', '⃗': r'\vec', '˙': r'\dot', '¨': r'\ddot',
+};
 
 const _symbols = {
   '−': '-', '×': r'\times ', '·': r'\cdot ', '⋅': r'\cdot ', '÷': r'\div ', '±': r'\pm ',

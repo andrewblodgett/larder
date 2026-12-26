@@ -68,7 +68,7 @@ packages:
   cosmic_kit:
     dependency: "direct main"
     description:
-      path: "../cosmic_kit"
+      path: "packages/cosmic_kit"
       relative: true
     source: path
     version: "0.1.0"

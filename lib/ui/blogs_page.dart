@@ -14,6 +14,7 @@ import '../core/dates.dart';
 import '../core/store.dart';
 import 'app_state.dart';
 import 'column.dart';
+import 'empty_page.dart';
 import 'level_choice.dart';
 import 'post_row.dart';
 
@@ -174,30 +175,6 @@ class _BlogGroupState extends State<_BlogGroup> {
             ],
           ),
         ),
-      ),
-    );
-  }
-}
-
-/// What a library with no blogs in it shows: how to add one.
-class EmptyPage extends StatelessWidget {
-  const EmptyPage({super.key, required this.app});
-
-  final AppState app;
-
-  @override
-  Widget build(BuildContext context) {
-    final look = Look.of(context);
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text('Larder', style: look.type.pageTitle),
-          const SizedBox(height: 12),
-          Text('Nothing here yet.', style: look.type.small),
-          const SizedBox(height: 24),
-          TextLink('Subscribe to a blog   Ctrl+L', onTap: app.openSubscribe),
-        ],
       ),
     );
   }

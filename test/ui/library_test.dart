@@ -61,12 +61,15 @@ void main() {
     await embedding;
   });
 
-  test('with enough history: ranks Home and notes unread posts', () async {
+  /// Three blogs with history enough for the ranker: Blog 0 you read through,
+  /// the others you pass over. The newest post of each is left unread. Their
+  /// feeds are at [origin].
+  Store storeWithHistory({String origin = 'https://blogs.example'}) {
     final now = DateTime.now();
     final store = Store.inMemory();
     for (var blog = 0; blog < 3; blog++) {
       store.addBlog(
-        Uri.parse('https://blog$blog.example/feed'),
+        Uri.parse('$origin/$blog'),
         ParsedFeed(
           title: 'Blog $blog',
           siteUrl: null,
@@ -84,8 +87,6 @@ void main() {
         now: now.subtract(const Duration(days: 41)),
       );
     }
-    // Blog 0 you read through; the others you pass over. The newest post of
-    // each is left unread.
     for (final blog in store.blogs()) {
       for (final post in store.postsOf(blog.id).skip(1)) {
         final at = post.published.add(const Duration(hours: 1));
@@ -99,6 +100,20 @@ void main() {
         }
       }
     }
+    return store;
+  }
+
+  /// Waits, on the real clock, for work on other isolates to make [done] true.
+  Future<void> until(bool Function() done) async {
+    final deadline = DateTime.now().add(const Duration(seconds: 10));
+    while (!done()) {
+      if (DateTime.now().isAfter(deadline)) fail('it never happened');
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
+  }
+
+  test('with enough history: ranks Home and notes unread posts', () async {
+    final store = storeWithHistory();
     final library = Library(store, modelFolder: model);
     addTearDown(library.dispose);
     await library.embedUnembedded();
@@ -108,16 +123,100 @@ void main() {
 
     // The first fit takes Home's order by the ranker, drawn on another
     // isolate: Blog 0's unread post, the one you would like, comes first.
-    final deadline = DateTime.now().add(const Duration(seconds: 10));
-    while (library.home.firstOrNull?.blogTitle != 'Blog 0' && DateTime.now().isBefore(deadline)) {
-      await Future<void>.delayed(const Duration(milliseconds: 20));
-    }
+    await until(() => library.home.firstOrNull?.blogTitle == 'Blog 0');
     expect(library.home.first.blogTitle, 'Blog 0');
 
     final unread = store.postsOf(store.blogs().first.id).first;
     expect(library.noteFor(unread), startsWith('≈ '));
     final read = store.postsOf(store.blogs().first.id).last;
     expect(library.noteFor(read), isNull);
+  });
+
+  group('as Larder starts', () {
+    late FakeWeb web;
+    late Store store;
+    late int newest;
+
+    /// The library as it was last closed, its order drawn and saved, with a
+    /// post published since on Blog 0.
+    setUp(() async {
+      web = await FakeWeb.start();
+      addTearDown(web.close);
+      store = storeWithHistory(origin: web.origin);
+      for (final blog in store.blogs()) {
+        final items = [
+          if (blog.title == 'Blog 0') ('new', 'Another cat', HttpDate.format(DateTime.now())),
+        ];
+        web.pages[blog.feedUrl.path] = ('application/rss+xml', rssFeed(blog.title, items));
+      }
+      // The blogs' posts in turn, a different order from newest first.
+      final since = DateTime.now().subtract(const Duration(days: 60));
+      final unread = {...store.unreadSince(since)};
+      final byBlog = [
+        for (final blog in store.blogs().reversed)
+          [
+            for (final post in store.postsOf(blog.id).reversed)
+              if (unread.contains(post.id)) post.id,
+          ],
+      ];
+      store.saveHomeOrder([
+        for (var i = 0; i < 25; i++)
+          for (final posts in byBlog)
+            if (i < posts.length) posts[i],
+      ]);
+      newest = store.postsOf(store.blogs().first.id).first.id;
+    });
+
+    List<int> home(Library library) => [for (final post in library.home) post.id];
+
+    test('Home opens in the order it last had, less what you have read since', () {
+      final saved = store.homeOrder();
+      store.recordRead(newest);
+      final library = Library(store);
+      addTearDown(library.dispose);
+      expect(home(library), saved.where((id) => id != newest));
+    });
+
+    test('Home changes once, when Larder has caught up, if you have not touched it', () async {
+      final library = Library(store);
+      addTearDown(library.dispose);
+      final orders = <String>{home(library).join(' ')};
+      library
+        ..addListener(() => orders.add(home(library).join(' ')))
+        ..startRefreshing();
+      await until(() => library.home.any((post) => post.title == 'Another cat'));
+      expect(orders, hasLength(2));
+      expect(library.newPostsWaiting, isFalse);
+      expect(store.homeOrder(), home(library), reason: 'for the next start');
+    });
+
+    test('while you use Home it holds still, and the new posts come when asked for', () async {
+      final library = Library(store);
+      addTearDown(library.dispose);
+      final before = home(library);
+      library
+        ..homeInUse = true
+        ..startRefreshing();
+      await until(() => library.newPostsWaiting);
+      expect(home(library), before);
+      library.showNewPosts();
+      expect(library.home.map((post) => post.title), contains('Another cat'));
+      expect(library.newPostsWaiting, isFalse);
+    });
+
+    test('checking the blogs yourself brings what is new to Home', () async {
+      final library = Library(store)..homeInUse = true;
+      addTearDown(library.dispose);
+      await library.refitRanking();
+      await library.refresh(asked: true);
+      await until(() => library.home.any((post) => post.title == 'Another cat'));
+    });
+
+    test('closing while the blogs are being checked stops cleanly', () async {
+      final library = Library(store)..startRefreshing();
+      library.dispose();
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+    });
   });
 
   test('Continue: a post read partway is started; saving moves it to Saved', () async {

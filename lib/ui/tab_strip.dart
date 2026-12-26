@@ -111,7 +111,7 @@ class _TabStripState extends State<TabStrip> {
   }
 }
 
-/// A post open in a tab: its title, cut short, and a × to close it that shows
+/// A post open in a tab, colored as COSMIC colors its own: its title, cut short, and a × to close it that shows
 /// while the pointer is over the tab (or always, on the tab showing).
 class _PostTab extends StatelessWidget {
   const _PostTab({
@@ -130,7 +130,7 @@ class _PostTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final look = Look.of(context);
+    final look = Look.of(context), style = TitleBarStyle.of(context);
     return Clickable(
       onTap: onTap,
       onMiddleClick: onClose,
@@ -139,6 +139,7 @@ class _PostTab extends StatelessWidget {
         height: height,
         padding: const EdgeInsets.only(left: 10, right: 4),
         decoration: BoxDecoration(
+          color: hovered || focused ? TitleBarStyle.highlight : null,
           border: Border(
             bottom: BorderSide(
               color: selected ? look.colors.accent : const Color(0x00000000),
@@ -155,9 +156,7 @@ class _PostTab extends StatelessWidget {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 softWrap: false,
-                style: look.type.text.copyWith(
-                  color: selected || hovered || focused ? look.colors.ink : look.colors.detail,
-                ),
+                style: selected ? style.control : style.text,
               ),
             ),
             // Always laid out, so the title does not jump when it appears.
@@ -193,7 +192,7 @@ class _CloseButton extends StatelessWidget {
         ),
         child: CosmicIconView(
           CosmicIcon.close,
-          color: hovered ? look.colors.ink : look.colors.detail,
+          color: TitleBarStyle.of(context).control.color!,
           size: 14,
         ),
       ),

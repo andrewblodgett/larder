@@ -185,6 +185,34 @@ void main() {
       await close(tester);
     });
 
+    testWidgets('posts that come while you are there wait for a click', (tester) async {
+      await show(tester);
+      await tester.pumpAndSettle();
+      await tester.sendEventToBinding(mouse.hover(const Offset(300, 400)));
+      final late = ParsedPost(
+        guid: 'late',
+        title: 'Late post',
+        url: null,
+        published: DateTime.now(),
+        html: '<p>Hello.</p>',
+      );
+      store.savePosts(posts.first.blogId, [late]);
+      // The check of the blogs as Larder starts, which finds nobody home.
+      await tester.runAsync(() async {
+        app.start();
+        while (app.library.refreshing || !app.library.newPostsWaiting) {
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+        }
+      });
+      await tester.pump();
+      expect(find.text('Late post'), findsNothing);
+      await tester.tap(find.text('Show new posts'));
+      await tester.pump();
+      expect(find.text('Late post'), findsOneWidget);
+      expect(find.text('Show new posts'), findsNothing);
+      await close(tester);
+    });
+
     testWidgets('leaving within the moment, nothing was seen', (tester) async {
       await show(tester);
       await tester.pumpAndSettle();

@@ -58,7 +58,7 @@ class _Content extends StatelessWidget {
     child: Listener(
       behavior: HitTestBehavior.translucent,
       onPointerHover: (event) {
-        app.pointerOnTopBar = event.localPosition.dy < titleBarHeight;
+        app.pointerOnTopBar = event.localPosition.dy < Look.of(context).titleBarHeight;
         app.showChrome();
       },
       // A click anywhere puts away the note under the subscribe field.
@@ -93,6 +93,7 @@ class _Content extends StatelessWidget {
                 key: const ValueKey('reader layer'),
                 child: Panel(
                   rounded: false,
+                  clear: true,
                   child: ReaderPage(key: ValueKey(('post', post.id)), app: app, post: post),
                 ),
               ),
@@ -111,18 +112,18 @@ class _Content extends StatelessWidget {
               ),
             ),
             Positioned(
-              top: titleBarHeight + 8,
+              top: Look.of(context).titleBarHeight + 8,
               right: 16,
               child: SubscribeNoteView(app: app),
             ),
             if (app.sheet case final sheet?) ...[
               // A click outside the sheet closes it.
               Positioned.fill(
-                top: titleBarHeight,
+                top: Look.of(context).titleBarHeight,
                 child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: app.closeSheet),
               ),
               Positioned(
-                top: titleBarHeight + 12,
+                top: Look.of(context).titleBarHeight + 12,
                 left: 0,
                 right: 0,
                 child: Center(
@@ -150,14 +151,14 @@ class _Layer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Positioned.fill(
-    top: titleBarHeight,
+    top: Look.of(context).titleBarHeight,
     child: Offstage(
       offstage: covered,
       child: ExcludeFocus(
         excluding: covered,
         child: TickerMode(
           enabled: !covered,
-          child: Panel(rounded: false, child: child),
+          child: Panel(rounded: false, clear: true, child: child),
         ),
       ),
     ),

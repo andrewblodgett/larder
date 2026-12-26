@@ -18,14 +18,15 @@ import 'ui/library.dart';
 
 Future<void> main(List<String> arguments) async {
   WidgetsFlutterBinding.ensureInitialized();
-  // A Larder already running takes the arguments (a larder:// link) instead.
-  // Ones that arrive before this Larder is ready wait until it is.
+  // A Larder already running takes this launch (perhaps a larder:// link)
+  // instead. Launches that arrive before this Larder is ready wait until it is.
   AppState? app;
-  final early = <String>[];
+  final early = <Launch>[];
   final instance = await SingleInstance.claim(
     socketPath(dataFolder()),
     arguments,
-    onArguments: (later) => app == null ? early.addAll(later) : app.handleArguments(later),
+    activationToken: Platform.environment['XDG_ACTIVATION_TOKEN'],
+    onLaunch: (launch) => app == null ? early.add(launch) : app.launchedAgain(launch),
   );
   if (instance == null) exit(0);
   final store = Store.open('${dataFolder()}/larder.db');
@@ -44,8 +45,15 @@ Future<void> main(List<String> arguments) async {
     sessionFile: File('${dataFolder()}/session.json'),
   )..restoreTabs();
   ready.window.onCloseRequested = ready.quit;
+  await CosmicApp.prepare(
+    window: ready.window,
+    desktop: ready.desktop,
+    settings: ready.appearance.look,
+  );
   runApp(LarderApp(app: ready));
-  await ready.start();
-  ready.handleArguments([...arguments, ...early]);
+  ready
+    ..start()
+    ..handleArguments(arguments);
+  early.forEach(ready.launchedAgain);
   app = ready;
 }

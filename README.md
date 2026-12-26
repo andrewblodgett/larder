@@ -25,9 +25,18 @@ Paste the address of any page of a blog into the field at the top right (Ctrl+L
 puts you there) and press Enter or click Subscribe: a post, its home page, or its
 feed all work. Larder finds the feed itself. To subscribe from your browser, copy
 the bookmarklet from Settings into a bookmark; clicking it on any blog hands the
-page to Larder. Blogs are checked when the app opens and every half hour after
+page to Larder. Coming from another reader, export your blogs there as an OPML
+file and bring them in from the first page or Settings.
+
+Larder opens as you left it: the same window size, and Home in the same order,
+less what you have read. Once it has checked the blogs, new posts take their
+places on Home, unless you have started using it; then it holds still, and "Show
+new posts" appears in the top bar for when you want them.
+
+Blogs are checked when the app opens and every half hour after
 (Settings can change that); a blog that keeps failing is left alone for longer
-each time, and says why on the Blogs page (Ctrl+R checks it anyway). Being
+each time, and says why on the Blogs page. Ctrl+R checks every blog at once, those
+included, and brings what is new to Home. Being
 offline is not held against any of them.
 
 When a feed sends only the start of each post, Larder fetches the rest from the
@@ -161,7 +170,8 @@ background is frosted glass.
 
 On COSMIC, Larder looks like COSMIC's own apps and follows its settings as you
 change them. That, the window and the widgets are
-[cosmic_kit](../cosmic_kit)'s, which Larder shares with my other apps.
+[cosmic_kit](packages/cosmic_kit)'s, a package made to be shared with my other
+apps.
 
 ## Developing
 

@@ -10,7 +10,7 @@ import 'package:cosmic_kit/cosmic_kit.dart';
 import 'package:flutter/widgets.dart';
 
 import '../core/store.dart';
-import '../platform/places.dart';
+import '../platform/open_outside.dart';
 import 'app_state.dart';
 import 'blogs_page.dart' show lastPosted;
 import 'column.dart';

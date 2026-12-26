@@ -32,8 +32,8 @@ import '../../core/from_html.dart';
 import '../../core/settings.dart';
 import '../../core/store.dart';
 import '../../core/value.dart' show glance;
+import '../../platform/open_outside.dart';
 import '../../platform/picture_cache.dart';
-import '../../platform/places.dart';
 import '../app_state.dart';
 import '../column.dart';
 import '../reading.dart';
@@ -307,7 +307,7 @@ class _ReaderPageState extends State<ReaderPage> {
     final box = _blockBox(index);
     if (box == null || !_scroll.hasClients) return;
     _scroll.animateTo(
-      (box.top - titleBarHeight - 16).clamp(0, _scroll.position.maxScrollExtent),
+      (box.top - Look.of(context).titleBarHeight - 16).clamp(0, _scroll.position.maxScrollExtent),
       duration: const Duration(milliseconds: 280),
       curve: Curves.easeOutCubic,
     );
@@ -422,7 +422,7 @@ class _ReaderPageState extends State<ReaderPage> {
     // The page is hidden behind a full-window picture: nothing to scroll.
     if (_fullPicture != null || !_scroll.hasClients) return KeyEventResult.ignored;
     // What the top bar leaves in view, less a line or two to keep your place.
-    final page = (_scroll.position.viewportDimension - titleBarHeight) * 0.92;
+    final page = (_scroll.position.viewportDimension - Look.of(context).titleBarHeight) * 0.92;
     final shift = keyboard.isShiftPressed;
     final double? by = switch (key) {
       LogicalKeyboardKey.space => shift ? -page : page,

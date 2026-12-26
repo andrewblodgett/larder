@@ -294,11 +294,15 @@ String? _fragmentWithin(String href, Uri postUrl) {
 
 String _withoutFragment(Uri url) => url.removeFragment().toString().replaceFirst(RegExp(r'/$'), '');
 
-String _decode(String fragment) {
+/// [text] with its %-escapes read, or as it is where they do not spell text
+/// (broken off, or in an encoding from before UTF-8).
+String _decode(String text) {
   try {
-    return Uri.decodeComponent(fragment);
+    return Uri.decodeComponent(text);
   } on ArgumentError {
-    return fragment;
+    return text;
+  } on FormatException {
+    return text;
   }
 }
 
@@ -323,6 +327,11 @@ class _Converter {
   /// The top-level block being built, for [anchors].
   int _top = 0;
 
+  /// What the inline elements around the blocks being converted ask of the
+  /// text in them: a link or a <strong> may wrap whole paragraphs.
+  int _marks = Marks.none;
+  Link? _link;
+
   /// The document's top level: like [blocks], but records which block each
   /// id is in.
   List<Block> topLevel(List<dom.Node> nodes) => _blocksOf(nodes, top: true);
@@ -340,14 +349,14 @@ class _Converter {
     for (final node in nodes) {
       if (top) _top = out.length;
       if (node is dom.Text) {
-        pending.addAll(_text(node.text, Marks.none, null));
+        pending.addAll(_text(node.text, _marks, _link));
       } else if (node is dom.Element) {
         if (_isBlock(node)) {
           flush();
           if (top) _top = out.length;
           out.addAll(_block(node));
         } else {
-          pending.addAll(_inline(node, Marks.none, null));
+          pending.addAll(_inline(node, _marks, _link));
         }
       }
     }
@@ -370,7 +379,7 @@ class _Converter {
     final tag = element.localName!;
     switch (tag) {
       case 'h1' || 'h2' || 'h3' || 'h4' || 'h5' || 'h6':
-        final inlines = _trim(_inlines(element.nodes, Marks.none, null));
+        final inlines = _trim(_inlines(element.nodes, _marks, _link));
         return inlines.isEmpty ? const [] : [Heading(int.parse(tag.substring(1)), inlines)];
       case 'blockquote':
         final inner = blocks(element.nodes);
@@ -378,6 +387,9 @@ class _Converter {
       case 'ul' || 'ol':
         return [_list(element)];
       case 'pre':
+        for (final lineBreak in element.querySelectorAll('br').toList()) {
+          lineBreak.replaceWith(dom.Text('\n'));
+        }
         return [CodeBlock(element.text.replaceFirst(RegExp(r'^\n'), '').trimRight())];
       case 'hr':
         return const [Rule()];
@@ -390,7 +402,7 @@ class _Converter {
           Details(
             summary: summary == null
                 ? [const TextRun('Details')]
-                : _trim(_inlines(summary.nodes, Marks.none, null)),
+                : _trim(_inlines(summary.nodes, _marks, _link)),
             blocks: blocks(element.nodes),
           ),
         ];
@@ -399,10 +411,10 @@ class _Converter {
       case 'iframe' || 'video' || 'audio' || 'embed' || 'object':
         return _embed(element);
       case 'dt':
-        return _paragraphs(_inlines(element.nodes, Marks.bold, null));
+        return _paragraphs(_inlines(element.nodes, _marks | Marks.bold, _link));
       case 'figcaption':
         // A caption outside a figure we recognized: show it as small text.
-        return _paragraphs(_inlines(element.nodes, Marks.small, null));
+        return _paragraphs(_inlines(element.nodes, _marks | Marks.small, _link));
     }
     if (_isMath(element)) return [MathBlock(_tex(element))];
     if (element.classes.contains('latex-rendered')) {
@@ -416,8 +428,20 @@ class _Converter {
         return _figureFrom(img, element, caption: const []);
       }
     }
-    final inner = blocks(element.nodes);
-    return inner;
+    return _wrappedBlocks(element);
+  }
+
+  /// The blocks inside [element], their text marked and linked as it asks.
+  List<Block> _wrappedBlocks(dom.Element element) {
+    final outerMarks = _marks, outerLink = _link;
+    _marks |= _marksOf(element.localName!);
+    if (element.localName == 'a') _link = _linkOf(element) ?? _link;
+    try {
+      return blocks(element.nodes);
+    } finally {
+      _marks = outerMarks;
+      _link = outerLink;
+    }
   }
 
   // --- lists, tables, figures, embeds ---
@@ -428,6 +452,11 @@ class _Converter {
       if (child.localName == 'li') {
         _registerIds(child);
         items.add(blocks(child.nodes));
+      } else if (child.localName == 'ul' || child.localName == 'ol') {
+        // A list straight inside a list, which HTML does not allow but many
+        // editors write, is part of the item before it, as browsers show it.
+        if (items.isEmpty) items.add([]);
+        items.last.add(_list(child));
       }
     }
     return ListBlock(
@@ -439,23 +468,40 @@ class _Converter {
 
   TableBlock _table(dom.Element table) {
     final rows = <TableRow>[];
+    // For each column, how many rows below are still covered by a cell above
+    // (rowspan): an empty cell stands there, keeping the rest in line.
+    final covered = <int, int>{};
+    TableRow rowOf(dom.Element tr) {
+      final cells = <TableCell>[];
+      var column = 0;
+      void skipCovered() {
+        while ((covered[column] ?? 0) > 0) {
+          covered[column] = covered[column]! - 1;
+          cells.add(const TableCell([]));
+          column++;
+        }
+      }
+
+      for (final cell in tr.children) {
+        if (cell.localName != 'td' && cell.localName != 'th') continue;
+        skipCovered();
+        final span = _spanOf(cell, 'colspan'), rowsBelow = _spanOf(cell, 'rowspan') - 1;
+        cells.add(TableCell(blocks(cell.nodes), header: cell.localName == 'th', span: span));
+        for (var i = 0; i < span; i++) {
+          covered[column++] = rowsBelow;
+        }
+      }
+      skipCovered();
+      return TableRow(cells);
+    }
+
     void addRows(dom.Element parent) {
       for (final child in parent.children) {
         switch (child.localName) {
           case 'thead' || 'tbody' || 'tfoot':
             addRows(child);
           case 'tr':
-            rows.add(
-              TableRow([
-                for (final cell in child.children)
-                  if (cell.localName == 'td' || cell.localName == 'th')
-                    TableCell(
-                      blocks(cell.nodes),
-                      header: cell.localName == 'th',
-                      span: (int.tryParse(cell.attributes['colspan'] ?? '') ?? 1).clamp(1, 50),
-                    ),
-              ]),
-            );
+            rows.add(rowOf(child));
         }
       }
     }
@@ -464,17 +510,22 @@ class _Converter {
     final caption = table.querySelector('caption');
     return TableBlock(
       rows,
-      caption: caption == null ? const [] : _trim(_inlines(caption.nodes, Marks.none, null)),
+      caption: caption == null ? const [] : _trim(_inlines(caption.nodes, _marks, _link)),
     );
   }
 
+  /// How many columns or rows [cell] covers, by its [attribute].
+  static int _spanOf(dom.Element cell, String attribute) =>
+      (int.tryParse(cell.attributes[attribute] ?? '') ?? 1).clamp(1, 50);
+
   List<Block> _figure(dom.Element figure) {
+    if (figure.querySelector('figure') != null) return _gallery(figure);
     final img = figure.querySelector('img');
     final table = figure.querySelector('table');
     final captionElement = figure.querySelector('figcaption');
     final caption = captionElement == null
         ? const <Inline>[]
-        : _trim(_inlines(captionElement.nodes, Marks.none, null));
+        : _trim(_inlines(captionElement.nodes, _marks, _link));
     if (img == null) {
       if (table != null) {
         final converted = _table(table);
@@ -497,6 +548,28 @@ class _Converter {
       return figures;
     }
     return _figureFrom(img, _linkAround(img), caption: caption);
+  }
+
+  /// A gallery whose pictures are figures themselves, with captions of their
+  /// own (WordPress's): each in turn, whatever list or <div> lays them out,
+  /// then the caption of the whole.
+  List<Block> _gallery(dom.Element gallery) {
+    bool ofGallery(dom.Element element) {
+      var up = element.parent;
+      while (up != null && up.localName != 'figure') {
+        up = up.parent;
+      }
+      return up == gallery;
+    }
+
+    return [
+      for (final item in gallery.querySelectorAll('figure, img').where(ofGallery))
+        ...item.localName == 'figure'
+            ? _figure(item)
+            : _figureFrom(item, _linkAround(item), caption: const []),
+      for (final caption in gallery.querySelectorAll('figcaption').where(ofGallery))
+        ..._block(caption),
+    ];
   }
 
   List<Block> _figureFrom(dom.Element img, dom.Element? link, {required List<Inline> caption}) {
@@ -538,7 +611,7 @@ class _Converter {
     Link? linkTo;
     final href = link?.attributes['href'];
     if (href != null) {
-      final target = _link(href);
+      final target = _linkTo(href);
       // A link to a bigger copy of the picture is not a link: clicking the
       // picture shows it full-window anyway.
       if (target != null && !_isImageAddress(target.url)) linkTo = target;
@@ -622,24 +695,27 @@ class _Converter {
         TextRun('”', marks: marks, link: link),
       ];
     }
-    if (tag == 'a') {
-      final href = element.attributes['href'];
-      final target = href == null ? null : _link(href);
-      return _inlines(element.nodes, marks, target ?? link);
-    }
-    final added = switch (tag) {
-      'em' || 'i' || 'cite' || 'var' || 'dfn' => Marks.italic,
-      'strong' || 'b' => Marks.bold,
-      'code' || 'kbd' || 'samp' || 'tt' => Marks.code,
-      'sup' => Marks.superscript,
-      'sub' => Marks.subscript,
-      's' || 'del' || 'strike' => Marks.strike,
-      'u' || 'ins' => Marks.underline,
-      'small' => Marks.small,
-      _ => Marks.none,
-    };
-    return _inlines(element.nodes, marks | added, link);
+    if (tag == 'a') return _inlines(element.nodes, marks, _linkOf(element) ?? link);
+    return _inlines(element.nodes, marks | _marksOf(tag), link);
   }
+
+  /// Where the <a> [element] leads, or null if nowhere.
+  Link? _linkOf(dom.Element element) {
+    final href = element.attributes['href'];
+    return href == null ? null : _linkTo(href);
+  }
+
+  static int _marksOf(String tag) => switch (tag) {
+    'em' || 'i' || 'cite' || 'var' || 'dfn' => Marks.italic,
+    'strong' || 'b' => Marks.bold,
+    'code' || 'kbd' || 'samp' || 'tt' => Marks.code,
+    'sup' => Marks.superscript,
+    'sub' => Marks.subscript,
+    's' || 'del' || 'strike' => Marks.strike,
+    'u' || 'ins' => Marks.underline,
+    'small' => Marks.small,
+    _ => Marks.none,
+  };
 
   List<Inline> _text(String text, int marks, Link? link) {
     if (text.isEmpty) return const [];
@@ -712,7 +788,7 @@ class _Converter {
     if (name != null && name.isNotEmpty) anchors.putIfAbsent(name, () => _top);
   }
 
-  Link? _link(String href) {
+  Link? _linkTo(String href) {
     final trimmed = href.trim();
     if (trimmed.isEmpty || trimmed.toLowerCase().startsWith('javascript:')) return null;
     final url = _resolve(trimmed);
@@ -793,7 +869,7 @@ String? _formulaPictureTex(dom.Element img) {
   if (src != null && src.host == 'latex.codecogs.com' && src.query.isNotEmpty) {
     if (alt.isNotEmpty) return alt;
     // Settings for the picture come first: \dpi{110}, \bg_white, \fn_cm.
-    final tex = Uri.decodeComponent(src.query)
+    final tex = _decode(src.query)
         .replaceAll(RegExp(r'\\(?:dpi\{\d+\}|bg_\w+|bg\{\w+\}|fn_\w+)\s*'), '');
     return tex.trim().isEmpty ? null : tex.trim();
   }

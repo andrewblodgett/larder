@@ -134,6 +134,7 @@ class _SubscribeFieldState extends State<SubscribeField> {
           if (widget.showLink)
             TextLink(
               'Subscribe',
+              style: TitleBarStyle.maybeOf(context)?.control,
               onTap: _busy ? null : (widget.open ? _submit : _app.openSubscribe),
             ),
         ],

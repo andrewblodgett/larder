@@ -139,6 +139,23 @@ class Library extends ChangeNotifier {
   List<Post> _home = const [];
   List<int> _homeIds = const [];
 
+  /// Goes up each time Home takes a new order, which it then shows from the
+  /// top.
+  int get homeOrderNumber => _homeOrderNumber;
+  int _homeOrderNumber = 0;
+
+  /// Whether you have done anything on Home since Larder started. Until you
+  /// do, the order can change once Larder has caught up; after that it would
+  /// change under your hands, so it waits (see [newPostsWaiting]).
+  bool homeInUse = false;
+
+  /// The order Home would have if it were not in use, or null if it has it.
+  List<int>? _nextHomeIds;
+
+  /// Whether posts that came since Larder started wait to be shown on Home
+  /// ([showNewPosts]).
+  bool get newPostsWaiting => _nextHomeIds?.any((id) => !_homeIds.contains(id)) ?? false;
+
   /// What the ranker's draw for this visit to Home starts from, so taking the
   /// order again within the visit moves only what has changed.
   int _homeSeed = 0;
@@ -227,32 +244,45 @@ class Library extends ChangeNotifier {
     _timer ??= Timer.periodic(_checkEvery, (_) => refresh());
   }
 
-  /// Checks the blogs: with [evenBackingOff], also those being left alone for
-  /// a while after failing.
-  Future<void> refresh({bool evenBackingOff = false}) async {
+  /// Checks the blogs. When you [asked] for it, that takes in those being left
+  /// alone for a while after failing, and Home shows what is new at the end.
+  Future<void> refresh({bool asked = false}) async {
+    if (asked) _showWhenChecked = true;
     if (_refreshing) return;
     _refreshing = true;
     notifyListeners();
     try {
       // Many blogs answer within moments of each other: the lists are read
       // again at most a few times a second, not once for every blog.
-      await _refresher.refreshAll(evenBackingOff: evenBackingOff, onProgress: _reloadSoon);
+      await _refresher.refreshAll(evenBackingOff: asked, onProgress: _reloadSoon);
     } finally {
       _refreshing = false;
-      // Home's order is taken again once, when the app has caught up on what
-      // was posted while it was closed.
-      if (!_checkedAtStart) {
-        _checkedAtStart = true;
-        // With the ranker's first fit, if it is not done yet.
-        await _firstFit;
-        // Still the same visit to Home: rows seen stay seen.
-        _takeHomeOrder(newVisit: false);
-      }
-      _reload();
-      unawaited(embedUnembedded());
-      unawaited(fetchArticles());
     }
+    if (_disposed) return;
+    await _takeInWhatIsNew();
+    _reload();
+    unawaited(embedUnembedded());
+    unawaited(fetchArticles());
   }
+
+  /// Takes Home's order again if this check of the blogs was the one that
+  /// starts with the app, which catches up on what was posted while it was
+  /// closed, or if you asked for it.
+  Future<void> _takeInWhatIsNew() async {
+    if (!_checkedAtStart) {
+      _checkedAtStart = true;
+      // With the ranker's first fit, if it is not done yet.
+      await _firstFit;
+      if (_disposed) return;
+      // Still the same visit to Home: rows seen stay seen.
+      if (!_showWhenChecked) _takeHomeOrder(newVisit: false, waitIfInUse: true);
+    }
+    if (_showWhenChecked) _takeHomeOrder(newVisit: false);
+    _showWhenChecked = false;
+  }
+
+  /// Whether you asked for the check under way (or during it).
+  bool _showWhenChecked = false;
 
   // --- whole articles ---
 
@@ -422,11 +452,11 @@ class Library extends ChangeNotifier {
   /// Without a model it does nothing.
   Future<void> embedUnembedded() async {
     if (_embedding || _disposed) return;
-    final workers = await _startWorkers();
-    if (workers == null) return;
     _embedding = true;
     var embedded = 0;
     try {
+      final workers = await _startWorkers();
+      if (workers == null) return;
       while (!_disposed) {
         final batch = store.unembeddedPosts(workers.modelName, limit: 8);
         if (batch.isEmpty) break;
@@ -559,8 +589,12 @@ class Library extends ChangeNotifier {
       _ranking = ranking;
       if (ranking != null) {
         store.saveFit(rankerFit, ranking.ranker.describe(), heldOut: jsonEncode(ranking.report));
-        // Home leaves newest-first order with the first fit.
-        if (first) _takeHomeOrder(newVisit: false);
+        // Home leaves newest-first order with the first fit. An order drawn
+        // the last time Larder ran stays until the blogs are checked, so that
+        // it changes once and not twice.
+        if (first && store.homeOrder().isEmpty) {
+          _takeHomeOrder(newVisit: false, waitIfInUse: true);
+        }
       }
       notifyListeners();
     } catch (error, stack) {
@@ -585,10 +619,11 @@ class Library extends ChangeNotifier {
   }
 
   /// Takes Home's order: unread posts of the last [homeReach] by the
-  /// ranker's draw (see Ranking.homeCandidates), or newest first without a
-  /// ranker. With the ranker it is drawn on another isolate and arrives a
-  /// moment later.
-  void _takeHomeOrder({bool newVisit = true}) {
+  /// ranker's draw (see Ranking.homeCandidates), or without a ranker as
+  /// [_orderWithoutRanker] has it. With the ranker it is drawn on another
+  /// isolate and arrives a moment later. With [waitIfInUse], Home keeps the
+  /// order it has while you are using it.
+  void _takeHomeOrder({bool newVisit = true, bool waitIfInUse = false}) {
     final now = DateTime.now();
     _homeTakenAt = now;
     if (newVisit) {
@@ -599,31 +634,71 @@ class Library extends ChangeNotifier {
     final levels = {for (final blog in store.blogs()) blog.id: blog.level};
     final ranking = _ranking;
     if (ranking == null) {
-      _homeIds = arrangeHome([
-        for (final post in posts)
-          HomeCandidate(
-            id: post.id,
-            blogId: post.blogId,
-            claim: post.published.millisecondsSinceEpoch.toDouble(),
-          ),
-      ], levels);
+      _showOrder(_orderWithoutRanker(posts, levels), waitIfInUse: waitIfInUse);
       return;
     }
-    unawaited(_drawHome(ranking, posts, levels, now));
+    unawaited(_drawHome(ranking, posts, levels, now, waitIfInUse: waitIfInUse));
+  }
+
+  /// [posts] newest first, but until the ranker's first fit is done, those it
+  /// placed the last time Larder ran come before the rest, as they were then:
+  /// Home opens as you left it.
+  List<int> _orderWithoutRanker(List<Post> posts, Map<int, Level> levels) {
+    final places = {
+      if (_rankedAt == null)
+        for (final (place, id) in store.homeOrder().indexed) id: place,
+    };
+    final placed = [
+      for (final post in posts)
+        if (places.containsKey(post.id)) post,
+    ]..sort((a, b) => places[a.id]!.compareTo(places[b.id]!));
+    final others = [
+      for (final post in posts)
+        if (!places.containsKey(post.id)) post,
+    ]..sort((a, b) => b.published.compareTo(a.published));
+    return arrangeHome([
+      for (final (place, post) in [...placed, ...others].indexed)
+        HomeCandidate(
+          id: post.id,
+          blogId: post.blogId,
+          claim: -place.toDouble(),
+          passesQuietBar: places.containsKey(post.id),
+        ),
+    ], levels);
+  }
+
+  void _showOrder(List<int> ids, {required bool waitIfInUse}) {
+    if (waitIfInUse && homeInUse) {
+      _nextHomeIds = ids;
+      return;
+    }
+    _nextHomeIds = null;
+    _homeIds = ids;
+    _homeOrderNumber++;
+  }
+
+  /// Gives Home the order that has been waiting, new posts and all.
+  void showNewPosts() {
+    final next = _nextHomeIds;
+    if (next == null) return;
+    _showOrder(next, waitIfInUse: false);
+    _reload();
   }
 
   Future<void> _drawHome(
     Ranking ranking,
     List<Post> posts,
     Map<int, Level> levels,
-    DateTime now,
-  ) async {
+    DateTime now, {
+    required bool waitIfInUse,
+  }) async {
     final facts = store.postFacts(model: _modelName, ids: [for (final post in posts) post.id]);
     final ages = {for (final post in posts) post.id: now.difference(post.published)};
     final ids = await _drawHomeInBackground(ranking, facts, ages, levels, _homeSeed);
     // A newer take may have finished first.
     if (_disposed || _homeTakenAt != now) return;
-    _homeIds = ids;
+    store.saveHomeOrder(ids);
+    _showOrder(ids, waitIfInUse: waitIfInUse);
     _reload();
   }
 

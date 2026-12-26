@@ -18,8 +18,8 @@ import 'package:flutter/widgets.dart';
 
 import '../core/store.dart';
 import 'app_state.dart';
-import 'blogs_page.dart' show EmptyPage;
 import 'column.dart';
+import 'empty_page.dart';
 import 'post_row.dart';
 
 /// How long a row must be in view to count as seen.
@@ -46,14 +46,19 @@ class _HomePageState extends State<HomePage> {
 
   AppState get app => widget.app;
 
-  /// Coming back to the window: look again, as rows may have arrived while
-  /// it was away.
+  /// Coming back to the window: take the order again if it is old, and look
+  /// again, as rows may have arrived while it was away.
   late final AppLifecycleListener _lifecycle;
 
   @override
   void initState() {
     super.initState();
-    _lifecycle = AppLifecycleListener(onResume: _look);
+    _lifecycle = AppLifecycleListener(
+      onResume: () {
+        app.windowReturned();
+        _look();
+      },
+    );
   }
 
   @override
@@ -73,15 +78,12 @@ class _HomePageState extends State<HomePage> {
   /// Whether a post or a blog's page is over Home, hiding it.
   bool get _covered => app.reading != null || app.blogPage != null;
 
-  /// Whether you have done anything on Home since it opened.
-  bool _attended = false;
-
   /// Runs while the rows in view wait to count as seen.
   Timer? _looking;
 
   void _attend() {
-    if (_attended) return;
-    _attended = true;
+    if (app.library.homeInUse) return;
+    app.library.homeInUse = true;
     _look();
   }
 
@@ -90,7 +92,7 @@ class _HomePageState extends State<HomePage> {
   /// again.
   void _look() {
     _looking?.cancel();
-    if (!mounted || !_attended) return;
+    if (!mounted || !app.library.homeInUse) return;
     final before = {for (final (:post, place: _) in _inView()) post.id};
     if (before.isEmpty) return;
     _looking = Timer(seenAfter, () {
@@ -137,6 +139,7 @@ class _HomePageState extends State<HomePage> {
       WidgetsBinding.instance.addPostFrameCallback((_) => _look());
       return NotificationListener<ScrollEndNotification>(
         onNotification: (_) {
+          _attend(); // scrolled with the keyboard, perhaps
           _look();
           return false;
         },
@@ -148,6 +151,7 @@ class _HomePageState extends State<HomePage> {
           onPointerSignal: (_) => _attend(),
           onPointerPanZoomStart: (_) => _attend(),
           child: ColumnPage(
+            key: ValueKey(library.homeOrderNumber),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
