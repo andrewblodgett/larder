@@ -246,6 +246,28 @@ void main() {
     });
   });
 
+  group('MathML', () {
+    String tex(String mathMl) {
+      final document = documentFromHtml(
+        '<p>x <math>$mathMl</math></p>',
+        Uri.parse('https://b.example'),
+      );
+      return ((document.blocks.single as Paragraph).inlines.last as MathInline).tex;
+    }
+
+    test('a matrix keeps its rows and columns', () {
+      const row = '<mtr><mtd><mn>1</mn></mtd><mtd><mn>2</mn></mtd></mtr>';
+      expect(tex('<mtable>$row$row</mtable>'), r'\begin{matrix}1 & 2 \\ 1 & 2\end{matrix}');
+    });
+
+    test('hats, function names, brackets and text come out as TeX has them', () {
+      expect(tex('<mover><mi>x</mi><mo>^</mo></mover>'), r'\hat{x}');
+      expect(tex('<mi>sin</mi>'), r'\operatorname{sin}');
+      expect(tex('<mfenced><mi>a</mi><mi>b</mi></mfenced>'), '(a,b)');
+      expect(tex('<mtext>50% off</mtext>'), r'\text{50\% off}');
+    });
+  });
+
   group('tables', () {
     final document = load('tables');
 
@@ -381,6 +403,50 @@ void main() {
     test('mid-sentence, stays among the words', () {
       final document = documentFromHtml('<p>A <img src="/x.gif"> in a sentence.</p>', url);
       expect(document.blocks.single, isA<Paragraph>());
+    });
+  });
+
+  group('markup browsers forgive', () {
+    final url = Uri.parse('https://b.example/p');
+    List<Block> blocksOf(String html) => documentFromHtml(html, url).blocks;
+
+    test('an address with escapes that are not UTF-8 does not lose the post', () {
+      expect(textOf(blocksOf('<p>See <a href="#caf%E9">below</a>.</p>')), 'See below.');
+    });
+
+    test('a list straight inside a list belongs to the item before it', () {
+      final list = blocksOf('<ul><li>a</li><ul><li>b</li></ul><li>c</li></ul>').single as ListBlock;
+      expect(list.items.map(textOf), ['a\nb', 'c']);
+    });
+
+    test('line breaks in code stay', () {
+      expect((blocksOf('<pre>one<br>two</pre>').single as CodeBlock).text, 'one\ntwo');
+    });
+
+    test('a link or bold around whole paragraphs reaches the text in them', () {
+      final [heading as Heading, bold as Paragraph] = blocksOf(
+        '<a href="https://c.example/"><h3>Title</h3></a><strong><p>Loud</p></strong>',
+      );
+      expect((heading.inlines.single as TextRun).link!.url, Uri.parse('https://c.example/'));
+      expect((bold.inlines.single as TextRun).has(Marks.bold), isTrue);
+    });
+
+    test('each picture of a gallery keeps its own caption', () {
+      const items =
+          '<li><figure><img src="1.jpg"><figcaption>one</figcaption></figure></li>'
+          '<li><figure><img src="2.jpg"></figure></li>';
+      final blocks = blocksOf(
+        '<figure><ul>$items</ul><figcaption>The whole.</figcaption></figure>',
+      );
+      expect(textOf(blocks), '[picture] one\n[picture] \nThe whole.');
+    });
+
+    test('a cell covering rows below keeps the columns in line', () {
+      final table =
+          blocksOf('<table><tr><td rowspan="2">a</td><td>b</td></tr><tr><td>c</td></tr></table>')
+                  .single
+              as TableBlock;
+      expect(textOf([table]), 'a | b\n | c');
     });
   });
 
