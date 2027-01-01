@@ -60,7 +60,12 @@ dimmed, and nothing takes its place until the next day, which starts at four in
 the morning. Every other post is on Blogs. A post you
 keep passing over sinks: each day you see it there and leave it takes 30% off
 its claim to a place. Until Larder has enough of your reading to go on, the
-newest come first. No more than two in a row come from one blog.
+newest come first.
+
+Blogs that post rarely get a boost, and news sites are toned down: the more often a
+blog posts, the lower its posts go, a daily blog's to about 60% of their claim and a
+busy news site's to about a quarter. Each place a blog has on the list also takes 30%
+off its other posts, and no more than two in a row come from one blog.
 
 Blogs shows every blog you follow with its three newest posts, pinned blogs
 first, then the one that posted last. A post you have read is dimmed slightly

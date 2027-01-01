@@ -245,6 +245,27 @@ void main() {
     });
   });
 
+  test('how often blogs post: a news site, a monthly blog, and one just begun', () {
+    ParsedPost at(int i, Duration age) => ParsedPost(
+      guid: '$i',
+      title: 'Post $i',
+      url: null,
+      published: now.subtract(age),
+      html: '<p>Hello.</p>',
+    );
+    int blog(String name, List<ParsedPost> posts) =>
+        store.addBlog(Uri.parse('https://$name.example/feed'), feed(posts), now: now);
+    final news = blog('news', [for (var i = 0; i < 100; i++) at(i, Duration(minutes: 48 * i))]);
+    final monthly = blog('monthly', [
+      for (var i = 0; i < 5; i++) at(i, Duration(days: 30 * i + 1)),
+    ]);
+    final begun = blog('begun', [at(0, const Duration(hours: 1))]);
+    final perWeek = store.postsPerWeek(now: now);
+    expect(perWeek[news], closeTo(210, 10));
+    expect(perWeek[monthly], closeTo(0.29, 0.02));
+    expect(perWeek[begun], 7);
+  });
+
   test("Home's order is kept, less posts whose blog has gone", () {
     final kept = store.addBlog(feedUrl, feed([post('a'), post('b')]));
     final gone = store.addBlog(Uri.parse('https://gone.example/feed'), feed([post('c')]));

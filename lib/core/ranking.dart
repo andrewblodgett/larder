@@ -22,6 +22,12 @@ const quietBar = 4.0;
 /// left. 1 would leave ignored posts where they are.
 const keptPerDayPassedOver = 0.7;
 
+/// How much less a post claims for its blog posting often: a blog's claims are
+/// multiplied by (1 + its posts a week)^−this. With ¼, a monthly blog's keep
+/// 95%, a daily one's 59%, and those of a news site with 50 a day 23%. 0 would
+/// treat every blog alike.
+const frequencyPower = 0.25;
+
 class Ranking {
   Ranking(this.ranker, this.examination, this.homeTau, this.report, this.predictions);
 
@@ -75,8 +81,8 @@ class Ranking {
   Prediction predict(PostFacts post) =>
       predictions.putIfAbsent(post.id, () => ranker.predict(post));
 
-  /// A post's claim on Home's order: its predicted value, fading with age and
-  /// with each day you passed it over.
+  /// A post's claim on Home's order among its blog's: its predicted value,
+  /// fading with age and with each day you passed it over.
   static double _claim(double value, Duration age, double passedOver, Duration tau) =>
       value.clamp(0.01, 1.0) *
       math.exp(-math.max(0, age.inMinutes) / tau.inMinutes) *
@@ -146,7 +152,8 @@ class Ranking {
 
   /// Home's candidates: each of [posts] (unread) with its claim, its expected
   /// value faded by its age in [ages] and by the days you passed it over, as
-  /// its entry in [histories] tells (none for a post never shown). Its drawn
+  /// its entry in [histories] tells (none for a post never shown), and lower
+  /// the more its blog posts, as [postsPerWeek] has it by blog id. Its drawn
   /// claim is the same under one draw from the posterior, so that posts the
   /// ranker is unsure of get tried (Thompson sampling). A post can come
   /// through from a Quiet blog if its expected value reaches [quietBar].
@@ -154,6 +161,7 @@ class Ranking {
     List<PostFacts> posts,
     Map<int, Duration> ages,
     Map<int, PostHistory> histories,
+    Map<int, double> postsPerWeek,
     math.Random random, {
     required DateTime now,
   }) {
@@ -165,8 +173,9 @@ class Ranking {
     };
     HomeCandidate candidate(PostFacts post) {
       final expected = predict(post).mean;
-      double claimOf(double value) =>
-          _claim(value, ages[post.id] ?? Duration.zero, passedOver(post.id), homeTau);
+      final age = ages[post.id] ?? Duration.zero;
+      final rarity = math.pow(1 + (postsPerWeek[post.blogId] ?? 0), -frequencyPower);
+      double claimOf(double value) => rarity * _claim(value, age, passedOver(post.id), homeTau);
       return HomeCandidate(
         id: post.id,
         blogId: post.blogId,

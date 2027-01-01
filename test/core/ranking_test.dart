@@ -83,7 +83,7 @@ void main() {
       final post = fresh.firstWhere((p) => p.blogId == blog);
       // The mean of many draws: one draw is noisy by design.
       return ranking
-          .homeCandidates([post], {post.id: age}, const {}, math.Random(0), now: _now)
+          .homeCandidates([post], {post.id: age}, const {}, const {}, math.Random(0), now: _now)
           .single;
     }
 
@@ -99,10 +99,29 @@ void main() {
     final post = world.fresh.first;
     final draws = [
       for (var seed = 0; seed < 20; seed++)
-        ranking.homeCandidates([post], const {}, const {}, math.Random(seed), now: _now).single,
+        ranking
+            .homeCandidates([post], const {}, const {}, const {}, math.Random(seed), now: _now)
+            .single,
     ];
     expect({for (final draw in draws) draw.claim}, {ranking.predict(post).mean});
     expect({for (final draw in draws) draw.drawnClaim}, hasLength(greaterThan(1)));
+  });
+
+  test('Home: the more often a blog posts, the less each of its posts claims', () {
+    final post = world.fresh.first;
+    double claim(double postsPerWeek) => ranking
+        .homeCandidates(
+          [post],
+          const {},
+          const {},
+          {post.blogId: postsPerWeek},
+          math.Random(0),
+          now: _now,
+        )
+        .single
+        .claim;
+    expect(claim(7) / claim(0), closeTo(0.59, 0.01));
+    expect(claim(350) / claim(0), closeTo(0.23, 0.01));
   });
 
   test('Home: a post loses some of its claim each day you pass it over', () {
@@ -127,7 +146,7 @@ void main() {
         ],
       );
       return ranking
-          .homeCandidates([post], const {}, {post.id: history}, math.Random(0), now: _now)
+          .homeCandidates([post], const {}, {post.id: history}, const {}, math.Random(0), now: _now)
           .single
           .claim;
     }

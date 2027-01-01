@@ -65,6 +65,14 @@ void main() {
     expect(order.skip(10), [149, 200]);
   });
 
+  test('each place a blog has makes its next harder to get', () {
+    final news = [for (var i = 0; i < 10; i++) post(i, 1, 0.5)];
+    final others = [for (var i = 20; i < 24; i++) post(i, i, 0.3)];
+    final order = arrange([...news, ...others], const {}, length: 5);
+    // 0.5 and 0.35 beat 0.3, but 0.245 does not.
+    expect(order, [9, 8, 23, 22, 21]);
+  });
+
   test("Home's day runs from four in the morning", () {
     final evening = homeDay(DateTime(2027, 1, 31, 23));
     expect(homeDay(DateTime(2027, 2, 1, 3, 59)), evening);

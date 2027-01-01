@@ -2,11 +2,13 @@
 /// likely to want first.
 ///
 /// A post's place comes from its claim: what the ranker expects of it, faded
-/// by its age and by each day you passed it over (lib/core/ranking.dart), or
+/// by its age and by each day you passed it over, and lower the more often its
+/// blog posts (lib/core/ranking.dart), or
 /// before the ranker has enough to go on (PLAN.md §5, "Cold start") simply how
 /// new it is. Posts from Pinned blogs come first. Quiet blogs are left off,
 /// except for a post the ranker is sure you will like. No more than [homeRun]
-/// posts in a row come from one blog, so one prolific blog cannot fill the
+/// posts in a row come from one blog, and each place a blog has makes its next
+/// harder to get ([keptPerPlaceTaken]), so one prolific blog cannot fill the
 /// screen.
 ///
 /// The last places go to blogs not on the list yet that the ranker is unsure
@@ -18,10 +20,16 @@
 /// push the rest down under the pointer (PLAN.md §1, guard 2).
 library;
 
+import 'dart:math' as math;
+
 import 'store.dart';
 
 /// At most this many posts in a row from one blog.
 const homeRun = 2;
+
+/// How much of their claims a blog's other posts keep for each place on Home
+/// the blog has already, so that one blog cannot take most of a day's list.
+const keptPerPlaceTaken = 0.7;
 
 /// One place on Home in this many tries a blog the ranker is unsure of.
 const homeTriesOneIn = 6;
@@ -63,67 +71,108 @@ class HomeCandidate {
 }
 
 /// The ids of Home's posts in order, at most [length] of [candidates], given
-/// each blog's level by id. Pinned blogs get the first places, but no more than
-/// half of them while other blogs have posts to fill the rest. The last places
-/// are tries (see [_tries]).
+/// each blog's level by id. Each place goes to the best claim left, after each
+/// blog's claims shrink to [keptPerPlace] for each place it has already.
+/// Pinned blogs get the first places, but no more than half of them while other
+/// blogs have posts to fill the rest. The last places are tries (see [_tries]).
 List<int> arrangeHome(
   List<HomeCandidate> candidates,
   Map<int, Level> levels, {
   required int length,
+  double keptPerPlace = keptPerPlaceTaken,
 }) {
   final shown = [
     for (final post in candidates)
       if (levels[post.blogId] != Level.quiet || post.passesQuietBar) post,
   ];
-  shown.sort((a, b) {
-    final byClaim = b.claim.compareTo(a.claim);
-    return byClaim != 0 ? byClaim : b.id.compareTo(a.id);
-  });
-  bool isPinned(HomeCandidate post) => levels[post.blogId] == Level.pinned;
-  final pinned = shown.where(isPinned).toList();
-  final others = shown.where((post) => !isPinned(post));
-  final pinnedPlaces = length ~/ 2;
-  final inTurn = [...pinned.take(pinnedPlaces), ...others, ...pinned.skip(pinnedPlaces)];
+  final home = _HomeList(shown, levels, pinnedPlaces: length ~/ 2, keptPerPlace: keptPerPlace);
   final tryPlaces = length ~/ homeTriesOneIn;
-  final best = _spread(inTurn, length - tryPlaces);
-  final tries = _tries(shown, {for (final post in best) post.blogId}).take(tryPlaces);
-  // The rest, for when there is too little to try.
-  final order = {...best, ...tries, ...inTurn};
-  return [for (final post in _spread(order, length)) post.id];
+  home.fillTo(length - tryPlaces);
+  _tries(shown, home.blogs).take(tryPlaces).forEach(home.add);
+  // For when there is too little to try.
+  home.fillTo(length);
+  return [for (final post in home.posts) post.id];
+}
+
+/// Home as it is filled, one place at a time.
+class _HomeList {
+  _HomeList(
+    List<HomeCandidate> candidates,
+    this.levels, {
+    required this.pinnedPlaces,
+    required this.keptPerPlace,
+  }) : _waiting = {...candidates};
+
+  final Map<int, Level> levels;
+
+  /// How many places Pinned blogs get before the others.
+  final int pinnedPlaces;
+  final double keptPerPlace;
+
+  final posts = <HomeCandidate>[];
+  final Set<HomeCandidate> _waiting;
+
+  /// How many places each blog has.
+  final _taken = <int, int>{};
+
+  Iterable<int> get blogs => _taken.keys;
+
+  void add(HomeCandidate post) {
+    _waiting.remove(post);
+    posts.add(post);
+    _taken[post.blogId] = (_taken[post.blogId] ?? 0) + 1;
+  }
+
+  /// Gives places to the best posts waiting until [length] are taken, with no
+  /// more than [homeRun] in a row from one blog while another has posts (even
+  /// between a Pinned blog's posts).
+  void fillTo(int length) {
+    while (_waiting.isNotEmpty && posts.length < length) {
+      final runBlog = _runBlog;
+      add(_best(_waiting.where((post) => post.blogId != runBlog)) ?? _best(_waiting)!);
+    }
+  }
+
+  HomeCandidate? _best(Iterable<HomeCandidate> posts) {
+    final pinnedTaken = this.posts.where(_isPinned).length;
+    HomeCandidate? best;
+    var bestRank = (turn: 0, claim: 0.0);
+    for (final post in posts) {
+      final rank = (
+        turn: !_isPinned(post) ? 1 : (pinnedTaken < pinnedPlaces ? 0 : 2),
+        claim: post.claim * math.pow(keptPerPlace, _taken[post.blogId] ?? 0),
+      );
+      final better =
+          best == null ||
+          rank.turn < bestRank.turn ||
+          (rank.turn == bestRank.turn &&
+              (rank.claim > bestRank.claim || (rank.claim == bestRank.claim && post.id > best.id)));
+      if (better) {
+        best = post;
+        bestRank = rank;
+      }
+    }
+    return best;
+  }
+
+  bool _isPinned(HomeCandidate post) => levels[post.blogId] == Level.pinned;
+
+  /// The blog of the last [homeRun] posts, if they are all one blog's.
+  int? get _runBlog {
+    if (posts.length < homeRun) return null;
+    final run = {for (final post in posts.skip(posts.length - homeRun)) post.blogId};
+    return run.length == 1 ? run.single : null;
+  }
 }
 
 /// A post from each blog not among [blogsOnHome], the one with the highest
 /// drawn claim, highest first. One each, as a draw that favors a blog favors
 /// all its posts: a prolific blog you never read would fill every place.
-Iterable<HomeCandidate> _tries(List<HomeCandidate> posts, Set<int> blogsOnHome) {
+Iterable<HomeCandidate> _tries(List<HomeCandidate> posts, Iterable<int> blogsOnHome) {
+  final tried = {...blogsOnHome};
   final drawn = [
     for (final post in posts)
-      if (post.drawnClaim != null && !blogsOnHome.contains(post.blogId)) post,
+      if (post.drawnClaim != null) post,
   ]..sort((a, b) => b.drawnClaim!.compareTo(a.drawnClaim!));
-  final tried = <int>{};
   return drawn.where((post) => tried.add(post.blogId)).toList();
-}
-
-/// The first [length] of [posts], in turn, with no more than [homeRun] in a
-/// row from one blog: where the next would make the run too long, the next
-/// post from another blog goes first (even between a Pinned blog's posts).
-List<HomeCandidate> _spread(Iterable<HomeCandidate> posts, int length) {
-  final waiting = [...posts];
-  final placed = <HomeCandidate>[];
-  while (waiting.isNotEmpty && placed.length < length) {
-    final runBlog = _runBlog(placed);
-    final next = runBlog == null ? 0 : waiting.indexWhere((post) => post.blogId != runBlog);
-    placed.add(waiting.removeAt(next < 0 ? 0 : next));
-  }
-  return placed;
-}
-
-/// The blog of the last [homeRun] posts placed, if they are all one blog's.
-int? _runBlog(List<HomeCandidate> placed) {
-  if (placed.length < homeRun) return null;
-  final blog = placed.last.blogId;
-  for (var i = placed.length - homeRun; i < placed.length; i++) {
-    if (placed[i].blogId != blog) return null;
-  }
-  return blog;
 }

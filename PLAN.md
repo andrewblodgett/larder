@@ -264,12 +264,19 @@ As built, Home orders posts, not blogs, and a post's claim also shrinks for each
 day you passed it over there:
 
 claim(post) = ŷ · exp(−age / τ_home) · 0.7^(days passed over)
+              · (1 + its blog's posts a week)^(−¼) · 0.7^(places its blog has)
 
 A day counts by the chance you looked at the row (the click-through rates by
 place above), however often you came back that day, and only once it is a day
 old. Posts you picked or saved are not passed over. The ranker alone cannot do
 this: it learns from a skip once, so a post ignored ten times kept its place.
-The replay that picks τ_home uses the same claim, as it stood at each showing.
+The replay that picks τ_home uses the first line of the claim, as it stood at each
+showing.
+
+The second line is a choice, not a prediction: it is there so that blogs that post
+rarely stand out and a news site, which always has something new, does not fill the
+list. Without it, one news site took 7 of 12 places. How often a blog posts is its 30
+newest posts over the time since the oldest of them.
 
 ### Keeping the tuning honest
 

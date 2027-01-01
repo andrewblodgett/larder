@@ -101,13 +101,14 @@ Future<List<int>> _drawHomeInBackground(
   List<PostFacts> posts,
   Map<int, Duration> ages,
   Map<int, PostHistory> histories,
+  Map<int, double> postsPerWeek,
   Map<int, Level> levels,
   DateTime now, {
   required int length,
 }) => Isolate.run(() {
   // The same draw all day, so taking the order again moves only what changed.
   final random = math.Random(homeDay(now).millisecondsSinceEpoch);
-  final candidates = ranking.homeCandidates(posts, ages, histories, random, now: now);
+  final candidates = ranking.homeCandidates(posts, ages, histories, postsPerWeek, random, now: now);
   return arrangeHome(candidates, levels, length: length);
 });
 
@@ -690,6 +691,8 @@ class Library extends ChangeNotifier {
       ],
       levels,
       length: _lists.homeLength,
+      // In just this order.
+      keptPerPlace: 1,
     );
   }
 
@@ -730,6 +733,7 @@ class Library extends ChangeNotifier {
       facts,
       ages,
       histories,
+      store.postsPerWeek(now: now),
       levels,
       now,
       length: _lists.homeLength,

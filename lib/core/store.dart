@@ -622,6 +622,29 @@ class Store {
     return latest;
   }
 
+  /// How many posts a week each blog publishes, by blog id: its [newest] posts
+  /// over the time since the oldest of them.
+  Map<int, double> postsPerWeek({required DateTime now, int newest = 30}) {
+    final rows = _db.select(
+      '''SELECT feed_id, COUNT(*) AS posts, MIN(published) AS since FROM (
+        SELECT feed_id, published, ROW_NUMBER() OVER (
+          PARTITION BY feed_id ORDER BY published DESC, id DESC
+        ) AS place FROM posts
+      ) WHERE place <= ? GROUP BY feed_id''',
+      [newest],
+    );
+    const day = Duration.millisecondsPerDay;
+    return {
+      for (final row in rows)
+        row['feed_id'] as int:
+            7 *
+            day *
+            (row['posts'] as int) /
+            // A blog's first posts may all be from today.
+            math.max(day, now.millisecondsSinceEpoch - (row['since'] as int)),
+    };
+  }
+
   /// The posts with [ids], in that order (any since deleted left out).
   List<Post> postsWithIds(List<int> ids) {
     if (ids.isEmpty) return const [];
