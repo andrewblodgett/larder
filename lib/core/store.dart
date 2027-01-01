@@ -659,12 +659,13 @@ class Store {
     return [for (final id in ids) ?byId[id]];
   }
 
-  /// Ids of posts published since [since] that you have not read.
+  /// Ids of posts published since [since] that you have not read or turned down.
   List<int> unreadSince(DateTime since) => [
     for (final row in _db.select(
       '''
       SELECT id FROM posts WHERE published >= ? AND NOT EXISTS (
-        SELECT 1 FROM events WHERE events.post_id = posts.id AND events.kind = 'read'
+        SELECT 1 FROM events
+        WHERE events.post_id = posts.id AND events.kind IN ('read', 'turn_down')
       )
       ''',
       [since.millisecondsSinceEpoch],
@@ -855,6 +856,14 @@ class Store {
     if (already.isEmpty) _record(postId, 'read', at: at);
   }
 
+  /// Records that you are not interested in [postId]: Home no longer has it.
+  void recordTurnedDown(int postId, {DateTime? at}) => _record(postId, 'turn_down', at: at);
+
+  bool isTurnedDown(int postId) => _db.select(
+    "SELECT 1 FROM events WHERE post_id = ? AND kind = 'turn_down' LIMIT 1",
+    [postId],
+  ).isNotEmpty;
+
   void recordDepth(int postId, double depth, {DateTime? at}) =>
       _record(postId, 'depth', value: depth.clamp(0.0, 1.0), at: at);
 
@@ -940,7 +949,8 @@ class Store {
                MAX(CASE WHEN events.kind IN ('open', 'depth', 'dwell') THEN events.at END)
                  AS last_reading,
                MAX(CASE WHEN events.kind = 'depth' THEN events.value END) AS depth,
-               SUM(CASE WHEN events.kind = 'dwell' THEN events.value END) AS seconds
+               SUM(CASE WHEN events.kind = 'dwell' THEN events.value END) AS seconds,
+               MAX(events.kind = 'turn_down') AS turned_down
         FROM posts JOIN events ON events.post_id = posts.id $amongIds
         LEFT JOIN ratings ON ratings.post_id = posts.id
         GROUP BY posts.id
@@ -962,6 +972,7 @@ class Store {
           firstQueued: _time(row['first_queued']),
           lastReading: _time(row['last_reading']),
           saved: row['saved'] == 1,
+          turnedDown: row['turned_down'] == 1,
           depth: (row['depth'] as num? ?? 0).toDouble(),
           activeTime: Duration(milliseconds: ((row['seconds'] as num? ?? 0) * 1000).round()),
           stars: (row['stars'] as num?)?.toDouble(),
@@ -1224,6 +1235,7 @@ class PostHistory {
     this.firstQueued,
     this.lastReading,
     this.saved = false,
+    this.turnedDown = false,
   });
 
   final int postId;
@@ -1248,6 +1260,9 @@ class PostHistory {
 
   /// Whether it is saved for later.
   final bool saved;
+
+  /// Whether you said on Home that you are not interested.
+  final bool turnedDown;
 
   /// When you first picked it, to read at once or later; null if never.
   DateTime? get firstPicked => switch ((firstOpen, firstQueued)) {

@@ -16,7 +16,8 @@
 ///
 /// Home is one short list a day (Lists.homeLength), so that you can finish it:
 /// nothing takes the place of a post you read until the next day ([homeDay]),
-/// unless you ask. Nor does a post that arrives while you are looking at Home
+/// unless you ask. A post you turn down gives its place to the next best
+/// ([replacementFor]). Nor does a post that arrives while you are looking at Home
 /// push the rest down under the pointer (PLAN.md §1, guard 2).
 library;
 
@@ -88,10 +89,7 @@ List<HomePlace> arrangeHome(
   required int length,
   double keptPerPlace = keptPerPlaceTaken,
 }) {
-  final shown = [
-    for (final post in candidates)
-      if (levels[post.blogId] != Level.quiet || post.passesQuietBar) post,
-  ];
+  final shown = _allowed(candidates, levels);
   final home = _HomeList(shown, levels, pinnedPlaces: length ~/ 2, keptPerPlace: keptPerPlace);
   final tryPlaces = length ~/ homeTriesOneIn;
   home.fillTo(length - tryPlaces);
@@ -101,6 +99,42 @@ List<HomePlace> arrangeHome(
   // For when there is too little to try.
   home.fillTo(length);
   return home.places;
+}
+
+/// The [candidates] but for Quiet blogs' posts, unless good enough.
+List<HomeCandidate> _allowed(List<HomeCandidate> candidates, Map<int, Level> levels) => [
+  for (final post in candidates)
+    if (levels[post.blogId] != Level.quiet || post.passesQuietBar) post,
+];
+
+/// Which of [candidates], none of them on Home yet, takes over [place] there:
+/// the best claim, as [arrangeHome] weighs it, given the blogs Home's posts are
+/// from, in order ([blogsByPlace]). Null if there is none.
+HomeCandidate? replacementFor(
+  int place,
+  List<int> blogsByPlace,
+  List<HomeCandidate> candidates,
+  Map<int, Level> levels, {
+  double keptPerPlace = keptPerPlaceTaken,
+}) {
+  final taken = <int, int>{};
+  for (final (at, blog) in blogsByPlace.indexed) {
+    if (at != place) taken[blog] = (taken[blog] ?? 0) + 1;
+  }
+  double claim(HomeCandidate post) => post.claim * math.pow(keptPerPlace, taken[post.blogId] ?? 0);
+  final allowed = _allowed(candidates, levels)..sort((a, b) => claim(b).compareTo(claim(a)));
+  return allowed
+          .where((post) => _runAt(place, [...blogsByPlace]..[place] = post.blogId) <= homeRun)
+          .firstOrNull ??
+      allowed.firstOrNull;
+}
+
+/// How many places in a row around [place] have its blog.
+int _runAt(int place, List<int> blogsByPlace) {
+  bool isSame(int blog) => blog == blogsByPlace[place];
+  return 1 +
+      blogsByPlace.skip(place + 1).takeWhile(isSame).length +
+      blogsByPlace.take(place).toList().reversed.takeWhile(isSame).length;
 }
 
 /// Home as it is filled, one place at a time.

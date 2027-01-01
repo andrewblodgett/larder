@@ -27,6 +27,7 @@ class PostRow extends StatelessWidget {
     this.reason,
     this.note,
     this.minutesLabel = 'min read',
+    this.trailing,
   });
 
   final Post post;
@@ -42,6 +43,9 @@ class PostRow extends StatelessWidget {
 
   /// What follows [minutes]: "min read", or on Continue "min left".
   final String minutesLabel;
+
+  /// Goes after the minutes, at the right edge.
+  final Widget? trailing;
 
   /// The read time estimate, in whole minutes.
   final int minutes;
@@ -100,6 +104,7 @@ class PostRow extends StatelessWidget {
             ),
             const SizedBox(width: 20),
             Text('$minutes $minutesLabel', style: look.type.small),
+            if (trailing case final trailing?) ...[const SizedBox(width: 8), trailing],
           ],
         ),
       ),

@@ -89,6 +89,7 @@ String _like(Neighbour closest) {
   final how = switch (closest.source) {
     ValueSource.rated => 'you rated ${starsText(closest.stars!)}★',
     ValueSource.read => 'you read',
+    ValueSource.turnedDown => 'you turned down',
     ValueSource.skipped => 'you didn\'t open',
   };
   return 'like “${closest.title}”, which $how';

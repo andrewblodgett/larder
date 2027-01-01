@@ -473,6 +473,12 @@ link resolves, and every footnote reference finds its footnote.
      rows you opened from those you passed over. It stays at 7 days until 20 of each have been shown, and moves
      only for an area under the curve better by 0.02. A blog's score counts only unread posts.
    - Cold start: at least 50 posts with a value, 10 of them opened.
+   - Turned down: the thumbs down on Home gives a post the value 0 with variance
+     (0.5 / 4.5)², as sure as to half a star and ten times as sure as passing it
+     over, until you read or rate it. The ranker is fitted again (about a second
+     with 6,000 posts) before the next best claim takes the place. In simulation
+     it lowers what is expected of the 20 posts most like it by about 7%, and of
+     the rest of its blog by about 2.5%.
    - Quiet blogs come through with a post predicted at least 4★, and Home shows
      only that post of theirs.
    - Picks: up to 12 unread posts from the last 30 days, at most 2 a blog, Quiet

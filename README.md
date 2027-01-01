@@ -73,6 +73,11 @@ length you read", "a series you read", "posts less than most", or, when nothing 
 "because it's new". "Giving this blog a turn" marks the places at the end for blogs not
 on the list.
 
+The thumbs down at the end of a row says a post does not interest you. Larder learns
+from it at once, then gives its place to the next best post. It counts as much as
+passing over ten posts, and mostly against posts like it, not against its whole blog.
+The post is still on Blogs, and if you read or rate it after all, that counts instead.
+
 Blogs shows every blog you follow with its three newest posts, pinned blogs
 first, then the one that posted last. A post you have read is dimmed slightly
 and stays where it is. Click a blog's name for its page, with every post it has

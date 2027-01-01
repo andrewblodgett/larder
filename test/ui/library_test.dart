@@ -267,6 +267,25 @@ void main() {
       expect(store.homeDrawnAt(), before);
     });
 
+    test('posts you turn down give their places to others, and the ranker learns', () async {
+      final library = Library(store)..startRefreshing();
+      addTearDown(library.dispose);
+      await until(() => library.home.any((post) => post.title == 'Another cat'));
+      final before = home(library);
+      final [first, second, ...] = library.home;
+      final turningDown = [library.turnDown(first), library.turnDown(second)];
+      expect(home(library), before, reason: 'until the ranker has learned');
+      expect(library.isLeavingHome(first), isTrue);
+      await Future.wait(turningDown);
+      await until(() => !library.isLeavingHome(second));
+
+      final after = home(library);
+      expect(after.toSet(), hasLength(12));
+      expect(after.take(2), isNot(anyElement(isIn(before))));
+      expect(after.skip(2), before.skip(2), reason: 'the rest stay where they are');
+      expect(store.homeOrder(), after, reason: 'for the next start');
+    });
+
     test('posts hidden for their paywall leave their places to others', () {
       final paid = store.homeOrder().first;
       store.saveArticle(paid, ArticleState.paywalled);

@@ -93,6 +93,26 @@ void main() {
     );
   });
 
+  group('the post that takes the place of one turned down', () {
+    int? replacement(int place, List<int> blogs, List<HomeCandidate> posts) =>
+        replacementFor(place, blogs, posts, const {5: Level.quiet})?.id;
+
+    test('has the best claim, less for each place its blog has', () {
+      final posts = [post(1, 1, 0.5), post(2, 2, 0.4), post(3, 3, 0.2)];
+      expect(replacement(2, [7, 8, 9], posts), 1);
+      expect(replacement(2, [1, 8, 9], posts), 2); // 0.5 × 0.7 is less than 0.4
+      expect(replacement(0, [1, 8, 9], posts), 1, reason: 'the place given up does not count');
+    });
+
+    test('is not a third in a row from its blog, nor from a Quiet one', () {
+      final posts = [post(1, 1, 0.9), post(2, 2, 0.1), post(5, 5, 0.8)];
+      expect(replacement(1, [1, 9, 1], posts), 2);
+      expect(replacement(0, [9, 1, 1], posts), 2);
+      expect(replacement(1, [1, 9, 1], [posts.first]), 1, reason: 'better than none');
+      expect(replacement(0, [9], const []), isNull);
+    });
+  });
+
   test("Home's day runs from four in the morning", () {
     final evening = homeDay(DateTime(2027, 1, 31, 23));
     expect(homeDay(DateTime(2027, 2, 1, 3, 59)), evening);
