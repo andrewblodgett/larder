@@ -8,6 +8,8 @@ import 'dart:math' as math;
 
 import 'package:html/parser.dart' as html;
 
+import 'public_web.dart';
+
 /// A site's name: the host of its pages, less a leading "www.".
 String siteOf(Uri page) {
   final host = page.host.toLowerCase();
@@ -93,21 +95,11 @@ Iterable<Uri> _linksIn(LikedPost post) sync* {
 bool _mayBeBlog(Uri page) {
   if (page.scheme != 'http' && page.scheme != 'https') return false;
   final host = siteOf(page);
-  return _isPublic(page) &&
+  return isPublicPage(page) &&
       !_isFile.hasMatch(page.path) &&
       !_blogHosts.contains(host) &&
       !_notBlogs.any((site) => host == site || host.endsWith('.$site'));
 }
-
-/// Whether [page] is on the public internet. Larder visits these sites without
-/// being asked, and a post must not be able to send it to your router or
-/// another machine on your network. So the host must be a name, not an address
-/// (whose last part is a number), and the port the usual one.
-bool _isPublic(Uri page) =>
-    !page.hasPort && _publicName.hasMatch(page.host) && !_localName.hasMatch(page.host);
-
-final _publicName = RegExp(r'\.[a-z][a-z0-9-]*$', caseSensitive: false);
-final _localName = RegExp(r'\.(local|localhost|internal|lan|home|arpa)$', caseSensitive: false);
 
 /// A link to a file is to what it holds, not to the site it is on.
 final _isFile = RegExp(

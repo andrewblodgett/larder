@@ -158,7 +158,7 @@ void main() {
 
   group('reasons', () {
     Prediction prediction(double mean, Map<Term, double> terms) =>
-        Prediction(mean: mean, variance: 0.01, terms: terms, closest: null);
+        Prediction(mean: mean, variance: 0.01, postVariance: 0.01, terms: terms, closest: null);
 
     test('stars, then the part that moved it most their way', () {
       expect(starsText(3.5), '3½');

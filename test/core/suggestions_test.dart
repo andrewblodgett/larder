@@ -1,7 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:larder/core/discovery.dart';
 import 'package:larder/core/feed.dart';
+import 'package:larder/core/fetch.dart';
 import 'package:larder/core/linked_sites.dart';
+import 'package:larder/core/ranker.dart';
 import 'package:larder/core/store.dart';
 import 'package:larder/core/suggestions.dart';
 
@@ -67,33 +69,85 @@ void main() {
     expect(why(4), 'Linked from “Post 0” on Blog 0, and by 3 other blogs you follow');
   });
 
-  test('sites are due if new or not looked at for long enough, unless unwanted', () {
-    LinkedSite linkedBy(double value) => linkedSites([
-      LikedPost(
-        id: 1,
-        blogId: 1,
-        url: null,
-        html: '<a href="https://x.example/">x</a>',
-        value: value,
-        isLink: false,
-      ),
+  group('what a blog promises', () {
+    Promise promise(List<double> means, {double variance = 0}) => Promise.of([
+      for (final mean in means)
+        Prediction(
+          mean: mean,
+          variance: variance + 1,
+          postVariance: variance,
+          terms: const {},
+          closest: null,
+        ),
+    ]);
+
+    test('is its best posts: a few great ones count for more than all being fair', () {
+      final uneven = promise([0.1, 0.9, 0.1, 0.8, 0.1, 0.7, 0.1, 0.1]);
+      expect(uneven.expected, closeTo(0.8, 1e-9));
+      expect(uneven.expected, greaterThan(promise(List.filled(8, 0.6)).expected));
+      expect(promise([0.4]).expected, 0.4, reason: 'fewer than are counted');
+    });
+
+    test('is less, cautiously, where the ranker is unsure of the posts', () {
+      final (sure, unsure) = (promise([0.6], variance: 0.01), promise([0.6], variance: 0.04));
+      expect(unsure.expected, sure.expected);
+      expect(sure.cautious, closeTo(0.5, 1e-9));
+      expect(unsure.cautious, closeTo(0.4, 1e-9));
+    });
+  });
+
+  group('the sites due', () {
+    /// A site linked to by a blog for each of [values], from a post liked that
+    /// much.
+    LinkedSite linkedBy(List<double> values) => linkedSites([
+      for (final (blog, value) in values.indexed)
+        LikedPost(
+          id: blog,
+          blogId: blog,
+          url: null,
+          html: '<a href="https://x.example/">x</a>',
+          value: value,
+          isLink: false,
+        ),
     ], followed: const {}).values.single;
-    final due = sitesDue(
-      {
-        'weak': linkedBy(0.5),
-        'strong': linkedBy(0.9),
-        'recent': linkedBy(1),
-        'stale': linkedBy(0.7),
-        'unwanted': linkedBy(1),
-      },
-      lookAgain: {
+
+    List<String> due(
+      Map<String, LinkedSite> sites, {
+      Map<String, DateTime> lookAgain = const {},
+      Set<String> unwanted = const {},
+    }) => sitesDue(sites, lookAgain: lookAgain, unwanted: unwanted, now: _now);
+
+    test('are new or not looked at for long enough, and not unwanted', () {
+      final sites = {
+        'weak': linkedBy([0.5]),
+        'strong': linkedBy([0.9]),
+        'recent': linkedBy([1]),
+        'stale': linkedBy([0.7]),
+        'unwanted': linkedBy([1]),
+      };
+      final lookAgain = {
         'recent': _now.add(const Duration(days: 1)),
         'stale': _now.subtract(const Duration(days: 1)),
-      },
-      unwanted: {'unwanted'},
-      now: _now,
-    );
-    expect(due, ['strong', 'stale', 'weak']);
+      };
+      expect(due(sites, lookAgain: lookAgain, unwanted: {'unwanted'}), ['strong', 'stale', 'weak']);
+    });
+
+    test('are the most linked to first, every third one that a single blog links to', () {
+      final sites = {
+        for (var i = 1; i <= 5; i++) 'known $i': linkedBy([1, 1 - i / 10]),
+        'little known 1': linkedBy([0.9]),
+        'little known 2': linkedBy([0.6]),
+      };
+      expect(due(sites), [
+        'known 1',
+        'known 2',
+        'little known 1',
+        'known 3',
+        'known 4',
+        'little known 2',
+        'known 5',
+      ]);
+    });
   });
 
   group('a blog from its feed', () {
@@ -131,8 +185,15 @@ void main() {
 
   group('finding a blog on the web', () {
     late FakeWeb web;
-    setUp(() async => web = await FakeWeb.start());
-    tearDown(() => web.close());
+    late Fetcher fetcher;
+    setUp(() async {
+      web = await FakeWeb.start();
+      fetcher = Fetcher();
+    });
+    tearDown(() async {
+      fetcher.close();
+      await web.close();
+    });
 
     test('starts from the page that was linked to', () async {
       web.pages['/essay'] = (
@@ -144,7 +205,7 @@ void main() {
         'application/rss+xml',
         rssFeed('Bob', [('a', 'Hello', yesterday.toIso8601String())]),
       );
-      final blog = await findBlog(web.url('/essay'));
+      final blog = await findBlogWith(fetcher, web.url('/essay'));
       expect(blog!.title, 'Bob');
       expect(blog.feedUrl, web.url('/posts.xml'));
       expect(blog.newest.single.title, 'Hello');
@@ -154,10 +215,10 @@ void main() {
       web.pages['/'] = ('text/html', '<html></html>');
       Matcher fails({required bool unreachable}) =>
           throwsA(isA<DiscoveryError>().having((e) => e.unreachable, 'unreachable', unreachable));
-      await expectLater(findBlog(web.url('/')), fails(unreachable: false));
+      await expectLater(findBlogWith(fetcher, web.url('/')), fails(unreachable: false));
       final address = web.url('/');
       await web.close();
-      await expectLater(findBlog(address), fails(unreachable: true));
+      await expectLater(findBlogWith(fetcher, address), fails(unreachable: true));
     });
   });
 }

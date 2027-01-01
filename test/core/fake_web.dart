@@ -9,15 +9,16 @@ class FakeWeb {
     _server.listen(_answer);
   }
 
-  static Future<FakeWeb> start() async =>
-      FakeWeb._(await HttpServer.bind(InternetAddress.loopbackIPv4, 0));
+  /// A server [at] one of this computer's addresses, the usual one if null.
+  static Future<FakeWeb> start({InternetAddress? at}) async =>
+      FakeWeb._(await HttpServer.bind(at ?? InternetAddress.loopbackIPv4, 0));
 
   final HttpServer _server;
 
   /// What each path serves: (content type, body).
   final pages = <String, (String, String)>{};
 
-  /// Paths that redirect elsewhere: (status, target path).
+  /// Paths that redirect elsewhere: (status, target path or address).
   final redirects = <String, (int, String)>{};
 
   /// The ETag served with every page, if set; a request that sends it back
@@ -27,7 +28,12 @@ class FakeWeb {
   /// Every path asked for, in order.
   final requests = <String>[];
 
-  String get origin => 'http://localhost:${_server.port}';
+  String get origin {
+    final address = _server.address;
+    final host = address == InternetAddress.loopbackIPv4 ? 'localhost' : address.address;
+    return 'http://$host:${_server.port}';
+  }
+
   Uri url(String path) => Uri.parse('$origin$path');
 
   void _answer(HttpRequest request) {
@@ -38,7 +44,7 @@ class FakeWeb {
     if (redirect != null) {
       response
         ..statusCode = redirect.$1
-        ..headers.set(HttpHeaders.locationHeader, '$origin${redirect.$2}')
+        ..headers.set(HttpHeaders.locationHeader, '${Uri.parse(origin).resolve(redirect.$2)}')
         ..close();
       return;
     }

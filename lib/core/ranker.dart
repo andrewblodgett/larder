@@ -41,6 +41,7 @@ class Prediction {
   const Prediction({
     required this.mean,
     required this.variance,
+    required this.postVariance,
     required this.terms,
     required this.closest,
   });
@@ -50,6 +51,10 @@ class Prediction {
 
   /// How unsure the ranker is of [mean].
   final double variance;
+
+  /// The part of [variance] that comes of what the post is like: without that
+  /// of not knowing its blog, which all blogs newer than the fit share.
+  final double postVariance;
 
   /// How much each part adds to [mean], relative to an average post.
   final Map<Term, double> terms;
@@ -140,10 +145,16 @@ class Ranker {
   Prediction predict(PostFacts post) {
     final (:row, :closest) = _features.build(post);
     final terms = _features.terms(row, _weights);
-    var variance = _precision.inverseQuadratic(row);
+    final postVariance = _precision.inverseQuadratic(row);
     // A blog newer than the fit: its intercept is still the prior's.
-    if (!_features.knowsBlog(post.blogId)) variance += hyperparameters['blogVariance']!;
-    return Prediction(mean: dot(_weights, row), variance: variance, terms: terms, closest: closest);
+    final newBlogVariance = _features.knowsBlog(post.blogId) ? 0 : hyperparameters['blogVariance']!;
+    return Prediction(
+      mean: dot(_weights, row),
+      variance: postVariance + newBlogVariance,
+      postVariance: postVariance,
+      terms: terms,
+      closest: closest,
+    );
   }
 
   /// One draw of the weights from the posterior, to score posts with for the

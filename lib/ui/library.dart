@@ -544,7 +544,7 @@ class Library extends ChangeNotifier {
     if (last != null && homeDay(last) == homeDay(now)) return;
     _lookingForSuggestions = true;
     try {
-      await _suggestionFinder.look(ranking, now: now);
+      await _suggestionFinder.look(ranking, model: _modelName, now: now);
       if (!_suggestionFinder.stopped) _lookedForSuggestions = now;
     } on WorkersStopped catch (error) {
       // As in embedUnembedded: the sites left wait for another day.

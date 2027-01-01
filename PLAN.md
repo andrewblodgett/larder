@@ -306,14 +306,22 @@ hold.
 - **Candidates** are the sites linked to from posts you liked (v̂ ≥ 0.5: rated three
   stars or more, or read to the end). No service or list of blogs is needed, and a
   link is a recommendation by a writer you like. Left out: sites you follow,
-  a short list of sites that are not blogs, links to files, and anything not on the
-  public internet, since Larder visits these without a click.
-- **Each day**, up to 10 sites not looked at lately, most vouched for first. The
-  feed is found as in subscribing, and the ranker predicts its 8 newest posts. It has
-  no intercept for the blog, so that is 0, as for a new subscription. Their mean is
-  ŷ_blog. A blog below μ, the average post's, is not suggested.
-- **Order:** claim(blog) = ŷ_blog · (1 + its posts a week)^(−¼) · (1 − ½^s), where s
-  sums v̂ of the post you liked most that links to it from each of your blogs. The
+  a short list of sites that are not blogs, and links to files.
+- **Each day**, up to 10 sites not looked at lately, most vouched for first, but every
+  third one that only a single blog links to: the sites that most link to are often
+  ones you know of already.
+- **Only the public internet.** Larder visits these without a click, so no request
+  goes to a machine on your network. That is checked by the address each request has
+  connected to, redirects and feeds' addresses included (`public_web.dart`).
+- **Promise.** The feed is found as in subscribing, and the ranker predicts its 8 newest
+  posts. It has no intercept for the blog, so that is 0, as for a new subscription.
+  ŷ_blog is the mean of the best 3, since Home shows only the best of a blog: one with a
+  few great posts is worth more than one whose posts are all fair. A blog that promises
+  less than the ones you follow do on average, judged the same way, is not suggested.
+- **Order:** claim(blog) = ỹ_blog · (1 + its posts a week)^(−¼) · (1 − ½^s). ỹ_blog is
+  ŷ_blog with each prediction first lowered by its standard deviation (without σ_b,
+  which is the same for every new blog), so that what the ranker is surer of goes first;
+  s sums v̂ of the post you liked most that links to it from each of your blogs. The
   embeddings say what a blog is about but not whether it is good; the last factor
   is there for that. Like Home's, it is a choice and not a prediction.
 - **Kept** so that no site is visited again for a while: 30 days for a blog found, 90

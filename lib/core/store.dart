@@ -226,7 +226,8 @@ class SuggestedBlog {
   final Uri siteUrl;
   final String title;
 
-  /// What the ranker expects you to think of its posts, on average, 0 to 1.
+  /// What the ranker expects you to think of its best recent posts, 0 to 1,
+  /// less where it is unsure (suggestions.dart's Promise.cautious).
   final double expected;
   final double postsPerWeek;
 

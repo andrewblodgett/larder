@@ -112,7 +112,8 @@ each says which post linked to it and which of its own posts to try. Click its n
 look at it in your browser, Subscribe to follow it, or "Not for me" to never see it
 again. A blog you unsubscribe from is not suggested either. To find them, Larder
 visits up to ten of the sites linked to each day, without your having clicked those
-links, and judges each blog by its newest posts as it does the ones you follow. It
+links (never to a machine on your own network), and judges each blog by the best of its
+newest posts, as it does the ones you follow. It
 sends nothing about you to anyone, and starts once it has enough of your reading to go
 on. Settings, under Lists, turns it off.
 
