@@ -138,7 +138,7 @@ void _addHistory(Store store, DateTime now) {
   }
 }
 
-/// Blogs for the end of the Blogs page to suggest, as if posts you liked had
+/// Blogs for the Blogs page to suggest, as if posts you liked had
 /// linked to them.
 void _addSuggestions(Store store, DateTime now) {
   const found = {

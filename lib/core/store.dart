@@ -13,15 +13,17 @@ import 'dart:typed_data';
 
 import 'package:sqlite3/sqlite3.dart';
 
+import 'answers.dart';
 import 'counts.dart';
 import 'features.dart';
 import 'feed.dart';
 import 'linked_sites.dart';
+import 'posting_rate.dart';
 import 'search.dart';
 import 'text.dart';
 
 /// Bumped whenever the schema changes; [Store] upgrades older files step by step.
-const schemaVersion = 12;
+const schemaVersion = 13;
 
 /// What came of looking at a post's page for the rest of its text.
 enum ArticleState {
@@ -218,6 +220,7 @@ class SuggestedBlog {
     required this.expected,
     required this.postsPerWeek,
     this.bestPost,
+    this.topic,
     this.links = const [],
   });
 
@@ -235,9 +238,19 @@ class SuggestedBlog {
   /// has one.
   final String? bestPost;
 
+  /// What it is about (BlogSigns.topic).
+  final Float32List? topic;
+
   /// The posts of yours that link to it, one from each blog, the one you
   /// liked most first.
   final List<BlogLink> links;
+
+  BlogSigns get signs => BlogSigns(
+    expected: expected,
+    postsPerWeek: postsPerWeek,
+    support: links.fold(0, (sum, link) => sum + link.value),
+    topic: topic,
+  );
 }
 
 /// A post you liked that links to a [SuggestedBlog].
@@ -459,6 +472,24 @@ class Store {
         );
         CREATE INDEX site_links_by_post ON site_links (post_id);
         CREATE TABLE unwanted_sites (site TEXT PRIMARY KEY);
+      ''');
+    });
+    _step(13, () {
+      // What a blog found is about, and what you said to those suggested, with
+      // what was known of each as you did: links and posts change later.
+      _db.execute('''
+        ALTER TABLE linked_sites ADD COLUMN topic BLOB;
+        ALTER TABLE linked_sites ADD COLUMN embedded_with TEXT;
+        CREATE TABLE suggestion_answers (
+          feed_url TEXT PRIMARY KEY,
+          subscribed INTEGER NOT NULL,
+          answered_at INTEGER NOT NULL,
+          expected REAL NOT NULL,
+          posts_per_week REAL NOT NULL,
+          support REAL NOT NULL,
+          topic BLOB,
+          embedded_with TEXT
+        );
       ''');
     });
   }
@@ -718,28 +749,22 @@ class Store {
     return latest;
   }
 
-  /// How many posts a week each blog publishes, by blog id: its [newest] posts
-  /// over the time since the oldest of them.
-  Map<int, double> postsPerWeek({required DateTime now, int newest = 30}) {
-    final rows = _db.select(
-      '''SELECT feed_id, COUNT(*) AS posts, MIN(published) AS since FROM (
+  /// How many posts a week each blog publishes, by blog id ([postingRate]).
+  Map<int, double> postsPerWeek({required DateTime now}) => {
+    for (final row in _db.select(
+      '''SELECT feed_id, COUNT(*) AS posts, MIN(published) AS oldest FROM (
         SELECT feed_id, published, ROW_NUMBER() OVER (
           PARTITION BY feed_id ORDER BY published DESC, id DESC
         ) AS place FROM posts
       ) WHERE place <= ? GROUP BY feed_id''',
-      [newest],
-    );
-    const day = Duration.millisecondsPerDay;
-    return {
-      for (final row in rows)
-        row['feed_id'] as int:
-            7 *
-            day *
-            (row['posts'] as int) /
-            // A blog's first posts may all be from today.
-            math.max(day, now.millisecondsSinceEpoch - (row['since'] as int)),
-    };
-  }
+      [postsForRate],
+    ))
+      row['feed_id'] as int: postingRate(
+        row['posts'] as int,
+        oldest: _time(row['oldest'])!,
+        now: now,
+      ),
+  };
 
   /// The posts with [ids], in that order (any since deleted left out).
   List<Post> postsWithIds(List<int> ids) {
@@ -960,31 +985,40 @@ class Store {
           ]).first['n']
           as int;
 
-  /// Notes what came of looking at [site], with the blog if one was [found].
-  void saveSite(String site, SiteOutcome outcome, {required DateTime at, SuggestedBlog? found}) =>
-      _db.execute(
-        '''
+  /// Notes what came of looking at [site], with the blog if one was [found],
+  /// its topic from the embedding [model].
+  void saveSite(
+    String site,
+    SiteOutcome outcome, {
+    required DateTime at,
+    SuggestedBlog? found,
+    String? model,
+  }) => _db.execute(
+    '''
         INSERT INTO linked_sites (site, outcome, checked_at, feed_url, site_url, title, expected,
-                                  posts_per_week, best_post)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                  posts_per_week, best_post, topic, embedded_with)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT (site) DO UPDATE SET
           outcome = excluded.outcome, checked_at = excluded.checked_at,
           feed_url = excluded.feed_url, site_url = excluded.site_url, title = excluded.title,
           expected = excluded.expected, posts_per_week = excluded.posts_per_week,
-          best_post = excluded.best_post
+          best_post = excluded.best_post, topic = excluded.topic,
+          embedded_with = excluded.embedded_with
         ''',
-        [
-          site,
-          outcome.name,
-          at.millisecondsSinceEpoch,
-          found?.feedUrl.toString(),
-          found?.siteUrl.toString(),
-          found?.title,
-          found?.expected,
-          found?.postsPerWeek,
-          found?.bestPost,
-        ],
-      );
+    [
+      site,
+      outcome.name,
+      at.millisecondsSinceEpoch,
+      found?.feedUrl.toString(),
+      found?.siteUrl.toString(),
+      found?.title,
+      found?.expected,
+      found?.postsPerWeek,
+      found?.bestPost,
+      _bytes(found?.topic),
+      model,
+    ],
+  );
 
   /// Keeps which posts link to each of [sites], in place of what was kept
   /// before.
@@ -1002,8 +1036,8 @@ class Store {
   });
 
   /// The blogs found that posts you liked link to, less those you follow or do
-  /// not want.
-  List<SuggestedBlog> foundBlogs() {
+  /// not want. Each has its topic if that is from the embedding [model].
+  List<SuggestedBlog> foundBlogs({String? model}) {
     final links = <String, List<BlogLink>>{};
     for (final row in _db.select('''
       SELECT site_links.site, site_links.value, posts.title AS post,
@@ -1037,6 +1071,7 @@ class Store {
             expected: row['expected'] as double,
             postsPerWeek: row['posts_per_week'] as double,
             bestPost: row['best_post'] as String?,
+            topic: row['embedded_with'] == model ? _floats(row['topic']) : null,
             links: links,
           ),
     ];
@@ -1054,6 +1089,57 @@ class Store {
     'SELECT ? UNION SELECT site FROM linked_sites WHERE feed_url = ?',
     [site, '$feedUrl'],
   );
+
+  /// Keeps what you said to [blog], suggested to you, its topic from the
+  /// embedding [model].
+  void saveAnswer(
+    SuggestedBlog blog, {
+    required bool subscribed,
+    required DateTime at,
+    String? model,
+  }) {
+    final signs = blog.signs;
+    _db.execute(
+      '''
+      INSERT OR REPLACE INTO suggestion_answers
+        (feed_url, subscribed, answered_at, expected, posts_per_week, support, topic, embedded_with)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      ''',
+      [
+        '${blog.feedUrl}',
+        subscribed ? 1 : 0,
+        at.millisecondsSinceEpoch,
+        signs.expected,
+        signs.postsPerWeek,
+        signs.support,
+        _bytes(signs.topic),
+        model,
+      ],
+    );
+  }
+
+  /// If you follow [feedUrl] because it was suggested, makes that a no after
+  /// all: you have unsubscribed.
+  void takeBackSubscribing(Uri feedUrl) =>
+      _db.execute('UPDATE suggestion_answers SET subscribed = 0 WHERE feed_url = ?', ['$feedUrl']);
+
+  /// What you said to the blogs suggested, the newest [answersUsed], each with
+  /// its topic if that is from the embedding [model].
+  List<Answer> suggestionAnswers({String? model}) => [
+    for (final row in _db.select(
+      'SELECT * FROM suggestion_answers ORDER BY answered_at DESC LIMIT ?',
+      [answersUsed],
+    ))
+      (
+        blog: BlogSigns(
+          expected: row['expected'] as double,
+          postsPerWeek: row['posts_per_week'] as double,
+          support: row['support'] as double,
+          topic: row['embedded_with'] == model ? _floats(row['topic']) : null,
+        ),
+        subscribed: row['subscribed'] == 1,
+      ),
+  ];
 
   // --- what you do ---
   //

@@ -5,7 +5,7 @@
 /// Pointing at a blog's name shows its level to change; clicking the name
 /// opens its page, with every post it has published. A blog whose refresh
 /// keeps failing says so in one faint line (the whole reason is on its page).
-/// At the very end come a few blogs you might want to follow.
+/// A line above them all opens to a few blogs you might want to follow.
 library;
 
 import 'package:cosmic_kit/cosmic_kit.dart';
@@ -20,15 +20,24 @@ import 'level_choice.dart';
 import 'post_row.dart';
 import 'suggested_blogs.dart';
 
-class BlogsPage extends StatelessWidget {
+class BlogsPage extends StatefulWidget {
   const BlogsPage({super.key, required this.app});
 
   final AppState app;
 
   @override
+  State<BlogsPage> createState() => _BlogsPageState();
+}
+
+class _BlogsPageState extends State<BlogsPage> {
+  /// Kept here, as the line itself is gone while scrolled out of view.
+  bool _suggestionsOpen = false;
+
+  @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: app.library,
+    listenable: widget.app.library,
     builder: (context, _) {
+      final app = widget.app;
       final library = app.library;
       if (library.blogs.isEmpty) return EmptyPage(app: app);
       final look = Look.of(context);
@@ -61,10 +70,15 @@ class BlogsPage extends StatelessWidget {
       // Built as they scroll into view: with hundreds of blogs, most are
       // off screen.
       final items = <Widget Function()>[
+        if (library.suggestions.isNotEmpty)
+          () => SuggestedBlogs(
+            library: library,
+            open: _suggestionsOpen,
+            onToggle: () => setState(() => _suggestionsOpen = !_suggestionsOpen),
+          ),
         for (final blog in loud) () => group(blog),
         if (quiet.isNotEmpty) () => quietNote,
         for (final blog in quiet) () => group(blog),
-        if (library.suggestions.isNotEmpty) () => SuggestedBlogs(library: library),
       ];
       return ColumnPage.list(
         itemCount: items.length,

@@ -10,6 +10,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
+import '../core/answers.dart';
 import '../core/article.dart';
 import '../core/counts.dart';
 import '../core/discovery.dart';
@@ -41,13 +42,6 @@ const articlesFrom = Duration(days: 30);
 
 /// How many pages are fetched at once, so as not to hammer one blog.
 const articlesAtOnce = 3;
-
-/// Whether [page] is on the same site as one of [blog]'s addresses (a
-/// leading "www." aside).
-bool _sameSite(Uri page, List<Uri> blog) {
-  String bare(String host) => host.startsWith('www.') ? host.substring(4) : host;
-  return blog.any((address) => bare(address.host) == bare(page.host));
-}
 
 /// Whether [page] is a web page, as its server says (or, saying nothing,
 /// as it starts), rather than a PDF, a picture or a download.
@@ -228,6 +222,9 @@ class Library extends ChangeNotifier {
   /// Blogs you might want to follow, the best first (see core/suggestions.dart).
   List<SuggestedBlog> get suggestions => _suggestions;
   List<SuggestedBlog> _suggestions = const [];
+
+  /// What your answers to them so far say of the rest.
+  AnswerModel _answers = AnswerModel.none;
 
   /// Continue: posts you started and stopped partway through (the most
   /// recently read first, with how far you got), and posts you saved.
@@ -422,7 +419,7 @@ class Library extends ChangeNotifier {
       if (!_disposed) store.saveArticle(lookup.postId, ArticleState.feed);
       return false;
     }
-    if (!_sameSite(lookup.url, lookup.blogAddresses)) {
+    if (!isOnSite(lookup.url, lookup.blogAddresses)) {
       if (!_disposed) store.saveArticle(lookup.postId, ArticleState.nothingMore);
       return false;
     }
@@ -574,6 +571,8 @@ class Library extends ChangeNotifier {
     if (last != null && homeDay(last) == homeDay(now)) return;
     _lookingForSuggestions = true;
     try {
+      await _startWorkers(); // for the model's name
+      if (_disposed) return;
       await _suggestionFinder.look(ranking, model: _modelName, now: now);
       if (!_suggestionFinder.stopped) _lookedForSuggestions = now;
     } on WorkersStopped catch (error) {
@@ -600,10 +599,23 @@ class Library extends ChangeNotifier {
     }
   }
 
-  /// Stops suggesting [blog], for good.
+  /// Stops suggesting [blog], for good, and learns from it about the others.
   void dismissSuggestion(SuggestedBlog blog) {
     store.neverSuggest(blog.site, blog.feedUrl);
+    _answer(blog, subscribed: false);
     _reload();
+  }
+
+  void _answer(SuggestedBlog blog, {required bool subscribed}) {
+    store.saveAnswer(blog, subscribed: subscribed, at: clock(), model: _modelName);
+    if (_ranking case final ranking?) _learnFromAnswers(ranking.ranker);
+  }
+
+  void _learnFromAnswers(Ranker ranker) {
+    _answers = AnswerModel.fit(
+      store.suggestionAnswers(model: _modelName),
+      topicScores: ranker.topicScores,
+    );
   }
 
   /// The workers, started the first time they are needed; null without a
@@ -703,6 +715,7 @@ class Library extends ChangeNotifier {
       _triedRanking = true;
       _ranking = ranking;
       if (ranking != null) {
+        _learnFromAnswers(ranking.ranker);
         store.saveFit(rankerFit, ranking.ranker.describe(), heldOut: jsonEncode(ranking.report));
         // Home leaves newest-first order with the first fit, unless it has
         // the day's list. An order drawn the last time Larder ran stays until
@@ -1015,6 +1028,9 @@ class Library extends ChangeNotifier {
     final found = await discoverFeed(fetcher, address);
     if (_disposed) return found.feed.title;
     store.addBlog(found.feedUrl, found.feed, etag: found.etag, lastModified: found.lastModified);
+    for (final blog in _suggestions) {
+      if (blog.feedUrl == found.feedUrl) _answer(blog, subscribed: true);
+    }
     // You just asked for its posts: Home takes them in at once.
     _takeHomeOrder();
     _reload();
@@ -1162,9 +1178,14 @@ class Library extends ChangeNotifier {
   void unsubscribeAll(Iterable<int> blogIds) {
     for (final id in blogIds) {
       final blog = store.blog(id);
-      if (blog != null) store.neverSuggest(siteOf(blog.siteUrl ?? blog.feedUrl), blog.feedUrl);
+      if (blog != null) {
+        store
+          ..neverSuggest(siteOf(blog.siteUrl ?? blog.feedUrl), blog.feedUrl)
+          ..takeBackSubscribing(blog.feedUrl);
+      }
       store.removeBlog(id);
     }
+    if (_ranking case final ranking?) _learnFromAnswers(ranking.ranker);
     _reload();
   }
 
@@ -1188,7 +1209,9 @@ class Library extends ChangeNotifier {
     _home = store.postsWithIds(_homeOrder.ids);
     _started = store.startedPosts(since: now.subtract(continueLasts), through: readTimeThrough);
     _saved = store.savedPosts();
-    _suggestions = _lists.suggestions ? bestSuggestions(store.foundBlogs()) : const [];
+    _suggestions = _lists.suggestions
+        ? bestSuggestions(store.foundBlogs(model: _modelName), _answers)
+        : const [];
     notifyListeners();
   }
 

@@ -157,6 +157,10 @@ class Ranker {
     );
   }
 
+  /// What a blog whose posts' body vectors average to [topic] is about, in the
+  /// numbers the ranker compares posts by; null if it does not use topics.
+  List<double>? topicScores(Float32List topic) => _features.shared.body?.scores(topic);
+
   /// One draw of the weights from the posterior, to score posts with for the
   /// places on Home that try something (Thompson sampling).
   Vector sampleWeights(math.Random random) {

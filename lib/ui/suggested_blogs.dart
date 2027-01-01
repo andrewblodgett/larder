@@ -1,6 +1,7 @@
-/// The end of the Blogs page: a few blogs you might want to follow (see
-/// core/suggestions.dart), each with why, and a button to follow it or to not
-/// be shown it again. Its name opens its site in the browser, to look first.
+/// The top of the Blogs page: one line that there are blogs you might want to
+/// follow (see core/suggestions.dart), which opens to show them, each with why,
+/// and a button to follow it or to not be shown it again. Its name opens its
+/// site in the browser, to look first.
 library;
 
 import 'dart:async';
@@ -15,25 +16,42 @@ import '../platform/open_outside.dart';
 import 'library.dart';
 
 class SuggestedBlogs extends StatelessWidget {
-  const SuggestedBlogs({super.key, required this.library});
+  const SuggestedBlogs({
+    super.key,
+    required this.library,
+    required this.open,
+    required this.onToggle,
+  });
 
   final Library library;
 
+  /// Whether the blogs show, and not only the line.
+  final bool open;
+  final VoidCallback onToggle;
+
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      Padding(
-        padding: const EdgeInsets.only(top: 10, bottom: 18),
-        child: Text(
-          'You might like: blogs that posts you liked link to.',
-          style: Look.of(context).type.small,
-        ),
+  Widget build(BuildContext context) {
+    final blogs = library.suggestions;
+    final count = blogs.length == 1 ? 'A blog' : '${blogs.length} blogs';
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 26),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextLink(open ? 'Hide suggestions' : '$count you might like', onTap: onToggle),
+          ),
+          if (open) ...[
+            const SizedBox(height: 18),
+            for (final blog in blogs)
+              _SuggestedBlog(key: ValueKey(blog.site), blog: blog, library: library),
+            const Hairline(),
+          ],
+        ],
       ),
-      for (final blog in library.suggestions)
-        _SuggestedBlog(key: ValueKey(blog.site), blog: blog, library: library),
-    ],
-  );
+    );
+  }
 }
 
 class _SuggestedBlog extends StatefulWidget {

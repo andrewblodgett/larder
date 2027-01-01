@@ -28,6 +28,13 @@ if [ -d "$app" ]; then mv "$app" "$app.old"; fi
 mv "$temp/larder" "$app"
 rm -rf "$app.old"
 
+# The icon goes where every desktop looks for an app's own, under the app's id.
+# Touching the theme's folder makes them notice it.
+icons=$data/icons/hicolor
+mkdir -p "$icons/scalable/apps"
+cp "$app/data/$id.svg" "$icons/scalable/apps/$id.svg"
+touch "$icons"
+
 # The launcher entry's name must be the app's id, so the desktop matches the
 # running window to it. It also claims larder:// links, which the bookmarklet
 # opens to subscribe to the blog you are looking at.
@@ -38,7 +45,7 @@ Type=Application
 Name=Larder
 Comment=A calm feed reader for the blogs you follow
 Exec="$app/larder" %u
-Icon=application-rss+xml
+Icon=$id
 Terminal=false
 StartupNotify=true
 Categories=Network;News;

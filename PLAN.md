@@ -92,9 +92,10 @@ No HTTP package; `dart:io` HttpClient covers conditional GET.
 | `ratings` | post_id, stars (0.5 to 5), timestamp |
 | `positions` | post_id, paragraph_index, offset_in_paragraph |
 | `home_order` | post_id, place, drawn_at: the day's Home, shown as Larder starts |
-| `linked_sites` | site, outcome (found / poorMatch / noBlog / unreachable), checked_at, and the blog found: feed_url, site_url, title, expected, posts_per_week, best_post |
+| `linked_sites` | site, outcome (found / poorMatch / noBlog / unreachable), checked_at, and the blog found: feed_url, site_url, title, expected, posts_per_week, best_post, topic (blob) |
 | `site_links` | site, post_id, value: the posts you liked that link to each site |
 | `unwanted_sites` | site: never suggested |
+| `suggestion_answers` | feed_url, subscribed, answered_at, and what was known of the blog then: expected, posts_per_week, support, topic (blob) |
 | `fits` | timestamp, model (ranker / read time), hyperparameters, held-out scores, adopted (the last 200 of each model) |
 
 Every signal is stored as a raw event, and scores are derived from events. That way
@@ -114,8 +115,10 @@ Blogs turned out to do the same job.)
 
 **Blogs.** Every blog, pinned first, then by when it last posted, each with its
 3 newest posts (a setting); Quiet blogs after a line. Shows "last posted 3 days
-ago" where an unread count would go. Subscription levels are set here. The page ends
-with up to three blogs you might want to follow (§5, "Suggesting blogs").
+ago" where an unread count would go. Subscription levels are set here. A line at
+the top ("3 blogs you might like") opens to blogs you might want to follow (§5,
+"Suggesting blogs"): seen without scrolling past every blog, and no more than a line
+until you ask.
 
 **Continue.** Posts you started but didn't finish (resume where you left off), plus
 saved posts.
@@ -321,7 +324,8 @@ hold.
   goes to a machine on your network. That is checked by the address each request has
   connected to, redirects and feeds' addresses included (`public_web.dart`).
 - **Promise.** The feed is found as in subscribing, and the ranker predicts its 8 newest
-  posts. It has no intercept for the blog, so that is 0, as for a new subscription.
+  posts, each fetched whole from its page if the feed has only its start, as for the
+  blogs you follow. It has no intercept for the blog, so that is 0, as for a new subscription.
   ŷ_blog is the mean of the best 3, since Home shows only the best of a blog: one with a
   few great posts is worth more than one whose posts are all fair. A blog that promises
   less than the ones you follow do on average, judged the same way, is not suggested.
@@ -331,12 +335,24 @@ hold.
   s sums v̂ of the post you liked most that links to it from each of your blogs. The
   embeddings say what a blog is about but not whether it is good; the last factor
   is there for that. Like Home's, it is a choice and not a prediction.
+- **Your answers** correct that order (`answers.dart`). The claim is taken as the odds
+  that you subscribe, and what you said to past suggestions moves them by Bayesian
+  logistic regression. The log-odds of all blogs have prior mean log(claim) and
+  covariance k(a, b) = 1 + ¼ xₐ·x_b + 2¼ cos(tₐ, t_b): how often you say yes at all,
+  the powers the claim's three factors are raised to (x holds their logs, so the
+  powers are 1 ± ½ before any answer), and topic (t is the mean of the blog's post
+  vectors, reduced as the ranker's are). The most likely log-odds then are
+  log(claim(b)) + Σᵢ aᵢ k(b, i), where aᵢ is answer i (1 or 0) less the chance it was
+  given: how much it surprised. So a "Not for me" counts against blogs on its topic,
+  and if well-linked blogs keep being turned down, links count for less. With no
+  answers the order is the claims'. Unsubscribing from a blog that was suggested makes
+  its yes a no. Home does not learn from these: one title is thin evidence about posts.
 - **Kept** so that no site is visited again for a while: 30 days for a blog found, 90
   for a poor match, 180 without a feed, 7 if it could not be reached.
 
 Known limits: it reaches only one link from what you read; the blogs of a shared host
-(people's pages at a university) count as one site; and a feed that sends only excerpts
-is judged by those, which the ranker tends to mark down.
+(people's pages at a university) count as one site; a paywalled blog is judged by what is
+free; and a suggestion you leave alone teaches nothing, as you may not have seen it.
 
 ### Cold start
 
@@ -626,7 +642,7 @@ link resolves, and every footnote reference finds its footnote.
      size (`window.ini`, written by the runner). A second launch hands its
      activation token to the first, whose window comes forward.
 
-   - Suggested blogs at the end of Blogs (schema 12), from the links in posts you
+   - Suggested blogs at the top of Blogs (schemas 12 and 13), from the links in posts you
      liked; §5 has how. A setting turns it off.
 
 The ranker is fifth on purpose. It needs real reading data, and steps 1 to 4 give

@@ -74,19 +74,28 @@ void main() {
     app.library.dispose();
   }
 
-  testWidgets('Blogs ends with suggestions and why; one turned down goes', (tester) async {
+  testWidgets('a line on Blogs opens to suggestions and why; one turned down goes', (tester) async {
     await show(tester);
+    expect(find.textContaining('Linked from'), findsNothing);
+    await tester.tap(find.text('2 blogs you might like'));
+    await tester.pumpAndSettle();
     expect(find.text('Linked from “An essay” on Alice.'), findsNWidgets(2));
     expect(find.text('You may like its “Bob’s best post”.'), findsOneWidget);
     await tester.tap(find.text('Not for me').first);
     await tester.pumpAndSettle();
     expect(find.textContaining('Bob’s best post'), findsNothing);
     expect(find.textContaining('Carol’s best post'), findsOneWidget);
+    await tester.tap(find.text('Hide suggestions'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Carol’s best post'), findsNothing);
+    expect(find.text('A blog you might like'), findsOneWidget);
     await close(tester);
   });
 
   testWidgets('a suggestion that cannot be subscribed to says so, and stays', (tester) async {
     await show(tester);
+    await tester.tap(find.text('2 blogs you might like'));
+    await tester.pumpAndSettle();
     final subscribe = find.widgetWithText(Button, 'Subscribe');
     await tester.runAsync(() async {
       await tester.tap(subscribe.last);

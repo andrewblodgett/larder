@@ -118,14 +118,18 @@ one is a post Larder expects you to rate four stars or more), and Normal ones go
 where the order puts them. A blog that posts too much can go Quiet instead of
 being unsubscribed.
 
-At the end of Blogs come up to three blogs you do not follow and might want to,
-from the links in posts you liked (rated three stars or more, or read to the end):
+When Larder has found blogs you do not follow and might want to, a line at the top of
+Blogs says so: "3 blogs you might like". Click it to see them. They come from the links
+in posts you liked (rated three stars or more, or read to the end):
 each says which post linked to it and which of its own posts to try. Click its name to
 look at it in your browser, Subscribe to follow it, or "Not for me" to never see it
-again. A blog you unsubscribe from is not suggested either. To find them, Larder
+again. Larder learns from both, and suggests more like the ones you follow and fewer
+like the ones you turn down. A blog you unsubscribe from is not suggested either, and
+counts as turned down. To find them, Larder
 visits up to ten of the sites linked to each day, without your having clicked those
 links (never to a machine on your own network), and judges each blog by the best of its
-newest posts, as it does the ones you follow. It
+newest posts, as it does the ones you follow, fetching the whole of those the feed
+sends only the start of. It
 sends nothing about you to anyone, and starts once it has enough of your reading to go
 on. Settings, under Lists, turns it off.
 
@@ -278,3 +282,6 @@ The window's buttons, and a tab's ×, are System76's
 [cosmic-icons](https://github.com/pop-os/cosmic-icons), which come with
 cosmic_kit, under CC BY-SA 4.0. COSMIC's widgets themselves (libcosmic) are
 written in Rust, and cannot be used from a Flutter app.
+
+Larder's own icon is `linux/dev.larder.larder.svg`. `install.sh` puts it among your
+icons under the app's id, which is how the launcher and the dock find it.

@@ -127,6 +127,10 @@ if(NOT CMAKE_BUILD_TYPE MATCHES "Debug")
     COMPONENT Runtime)
 endif()
 
+# The app's icon, which install.sh puts where the desktop looks for it.
+install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/${APPLICATION_ID}.svg"
+  DESTINATION "${INSTALL_BUNDLE_DATA_DIR}" COMPONENT Runtime)
+
 # The embedding model, which `dart run tool/build_search_model.dart` downloads
 # and converts into build/search-model (see the README). It is checked for when
 # installing rather than when configuring, so making it later needs no new

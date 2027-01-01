@@ -1,4 +1,7 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:larder/core/answers.dart';
 import 'package:larder/core/discovery.dart';
 import 'package:larder/core/feed.dart';
 import 'package:larder/core/fetch.dart';
@@ -34,7 +37,7 @@ SuggestedBlog _blog(
 void main() {
   group('the order', () {
     List<String> order(List<SuggestedBlog> found) => [
-      for (final blog in bestSuggestions(found)) blog.site,
+      for (final blog in bestSuggestions(found, AnswerModel.none)) blog.site,
     ];
 
     test('weighs what the ranker expects, how many vouch for it, and how often it posts', () {
@@ -171,9 +174,25 @@ void main() {
       ])!;
       expect(blog.newest, hasLength(postsJudged));
       expect(blog.newest.first.title, 'Week 0');
-      expect(blog.newest.first.words, 3);
       expect(blog.postsPerWeek, closeTo(14 / 13, 1e-9));
       expect(blog.siteUrl, Uri.parse('https://bob.example/'));
+    });
+
+    test('posts as often as it would if you followed it', () {
+      // Once a day for the last 40 days, and once a year before that.
+      final posts = [
+        for (var day = 0; day < 40; day++) post(_now.subtract(Duration(days: day))),
+        for (var year = 1; year < 9; year++) post(_now.subtract(Duration(days: 365 * year))),
+      ];
+      final store = Store.inMemory();
+      addTearDown(store.close);
+      final id = store.addBlog(
+        Uri.parse('https://bob.example/feed'),
+        ParsedFeed(title: 'Bob', siteUrl: null, posts: posts),
+        now: _now,
+      );
+      expect(from(posts)!.postsPerWeek, closeTo(7 * 30 / 29, 1e-9));
+      expect(store.postsPerWeek(now: _now)[id], from(posts)!.postsPerWeek);
     });
 
     test('one that stopped, or never started, is none', () {
@@ -209,6 +228,26 @@ void main() {
       expect(blog!.title, 'Bob');
       expect(blog.feedUrl, web.url('/posts.xml'));
       expect(blog.newest.single.title, 'Hello');
+    });
+
+    test('has whole posts, from their pages, where the feed has only the start', () async {
+      final essay = [for (var i = 0; i < 300; i++) 'word$i'].join(' ');
+      String excerpt(String link) =>
+          '<item><guid>$link</guid><title>$link</title><link>$link</link>'
+          '<pubDate>${HttpDate.format(DateTime.now())}</pubDate>'
+          '<description>word0 word1 word2 word3…</description></item>';
+      web.pages['/feed'] = (
+        'application/rss+xml',
+        '<rss version="2.0"><channel><title>Bob</title><link>${web.url('/')}</link>'
+            '${excerpt('${web.url('/whole')}')}${excerpt('${web.url('/gone')}')}'
+            '${excerpt('https://elsewhere.example/')}</channel></rss>',
+      );
+      web.pages['/whole'] = ('text/html', '<article><p>$essay</p></article>');
+      final blog = await findBlogWith(fetcher, web.url('/feed'));
+      final html = {for (final post in blog!.newest) post.url!.path: post.html};
+      expect(html['/whole'], contains('word299'));
+      expect(html['/gone'], isNot(contains('word299')), reason: 'as the feed has it');
+      expect(html['/'], contains('word3'), reason: 'a link to someone else’s post is not fetched');
     });
 
     test('tells a site with no feed from one that is down', () async {

@@ -4,18 +4,23 @@
 /// the sites linked to most are looked at each day: Larder finds the site's
 /// feed, and the ranker says what it expects you to think of the newest posts
 /// in it, as it would for a blog you had just subscribed to. Since Home shows
-/// only the best of a blog, it is judged by its best few ([Promise]). What came of each
-/// site is kept (Store.saveSite), so that none is visited again for weeks.
+/// only the best of a blog, it is judged by its best few ([Promise]). What came
+/// of each site is kept (Store.saveSite), so that none is visited again for
+/// weeks.
 ///
 /// The ranker knows what you like to read about, but not whether a blog it has
-/// never seen is any good; the links say that. So the order weighs both
-/// ([claimOf]).
+/// never seen is any good; the links say that. So the order weighs both, and
+/// learns from which blogs you subscribe to and which you turn down
+/// (answers.dart).
 library;
 
 import 'dart:collection';
 import 'dart:isolate';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
+import 'answers.dart';
+import 'article.dart';
 import 'discovery.dart';
 import 'features.dart';
 import 'feed.dart';
@@ -23,6 +28,7 @@ import 'fetch.dart';
 import 'home.dart';
 import 'linked_sites.dart';
 import 'meaning.dart';
+import 'posting_rate.dart';
 import 'public_web.dart';
 import 'ranker.dart';
 import 'ranking.dart';
@@ -65,10 +71,20 @@ class NewBlog {
   final double postsPerWeek;
 
   /// Its newest posts, at most [postsJudged].
-  final List<({String title, String html, int words})> newest;
+  final List<NewPost> newest;
 }
 
-/// Finds the blog that [page] is part of: null if it has posted nothing in a
+/// A post of a [NewBlog].
+class NewPost {
+  const NewPost({required this.title, required this.html, this.url});
+
+  final String title;
+  final String html;
+  final Uri? url;
+}
+
+/// Finds the blog that [page] is part of, its newest posts whole even where the
+/// feed has only their beginnings: null if it has posted nothing in a
 /// year. Throws [DiscoveryError] if there is no feed. It works on another
 /// isolate, as parsing a big feed would stutter the interface, and keeps to the
 /// public internet, as you did not click [page].
@@ -84,7 +100,36 @@ Future<NewBlog?> findBlog(Uri page) => Isolate.run(() async {
 /// [findBlog] on this isolate, with [fetcher].
 Future<NewBlog?> findBlogWith(Fetcher fetcher, Uri page) async {
   final found = await discoverFeed(fetcher, '$page');
-  return newBlogFrom(found.feedUrl, found.feed, now: DateTime.now());
+  final blog = newBlogFrom(found.feedUrl, found.feed, now: DateTime.now());
+  if (blog == null) return null;
+  return NewBlog(
+    feedUrl: blog.feedUrl,
+    siteUrl: blog.siteUrl,
+    title: blog.title,
+    postsPerWeek: blog.postsPerWeek,
+    // One page at a time, to go easy on the site.
+    newest: [for (final post in blog.newest) await _wholePost(fetcher, post, blog)],
+  );
+}
+
+/// [post] of [blog] with the text on its page, if the feed has only its
+/// beginning, as Larder does for the blogs you follow: the ranker expects less
+/// of an excerpt. As it was, if the page has no more or cannot be had.
+Future<NewPost> _wholePost(Fetcher fetcher, NewPost post, NewBlog blog) async {
+  final url = post.url;
+  if (url == null || !looksCutOff(post.html) || !isOnSite(url, [blog.feedUrl, blog.siteUrl])) {
+    return post;
+  }
+  try {
+    final page = await fetcher.get(url);
+    if (!page.ok) return post;
+    final article = extractArticle(page.body, page.url, feedHtml: post.html, title: post.title);
+    return NewPost(title: post.title, html: article.html ?? post.html, url: url);
+  } catch (_) {
+    // Not only a page that cannot be had: one the extractor chokes on must not
+    // cost the whole blog.
+    return post;
+  }
 }
 
 /// The blog that [feed] is of, or null if it has posted nothing in a year.
@@ -95,15 +140,15 @@ NewBlog? newBlogFrom(Uri feedUrl, ParsedFeed feed, {required DateTime now}) {
         (post: post, published: published),
   ]..sort((a, b) => b.published.compareTo(a.published));
   if (dated.isEmpty || now.difference(dated.first.published) > _stoppedAfter) return null;
-  final days = math.max(1, now.difference(dated.last.published).inHours / 24);
+  final recent = dated.take(postsForRate);
   return NewBlog(
     feedUrl: feedUrl,
     siteUrl: feed.siteUrl ?? feedUrl.resolve('/'),
     title: feed.title,
-    postsPerWeek: 7 * dated.length / days,
+    postsPerWeek: postingRate(recent.length, oldest: recent.last.published, now: now),
     newest: [
       for (final (:post, published: _) in dated.take(postsJudged))
-        (title: post.title, html: post.html, words: wordCount(post.html)),
+        NewPost(title: post.title, html: post.html, url: post.url),
     ],
   );
 }
@@ -142,23 +187,13 @@ double promiseToBeat(Ranker ranker, Iterable<List<PostFacts>> blogs) {
   return promises.reduce((a, b) => a + b) / promises.length;
 }
 
-/// How strongly to suggest [blog]: what the ranker expects of its posts, less
-/// for posting often as on Home, times how far to trust that it is any good.
-/// The trust is 1 − ½^(how much your blogs vouch for it): half with one link
-/// from a post you loved, three quarters with two, and so on toward 1.
-double claimOf(SuggestedBlog blog) {
-  final support = blog.links.fold(0.0, (sum, link) => sum + link.value);
-  final trust = 1 - math.pow(0.5, support);
-  // Never 0, as on Home, so that the rest still decides.
-  return math.max(lowestClaimedValue, blog.expected) * frequencyFactor(blog.postsPerWeek) * trust;
-}
-
-/// The blogs to suggest among [found], the best first, each once however many
-/// sites led to it.
-List<SuggestedBlog> bestSuggestions(List<SuggestedBlog> found, {int count = suggestionsShown}) {
-  final best = [...found]..sort((a, b) => claimOf(b).compareTo(claimOf(a)));
+/// The blogs to suggest among [found], those you are likeliest to subscribe to
+/// by [answers] first, each once however many sites led to it.
+List<SuggestedBlog> bestSuggestions(List<SuggestedBlog> found, AnswerModel answers) {
+  final odds = {for (final blog in found) blog: answers.oddsOf(blog.signs)};
+  final best = [...found]..sort((a, b) => odds[b]!.compareTo(odds[a]!));
   final feeds = <Uri>{};
-  return best.where((blog) => feeds.add(blog.feedUrl)).take(count).toList();
+  return best.where((blog) => feeds.add(blog.feedUrl)).take(suggestionsShown).toList();
 }
 
 /// Why [blog] is suggested: "Linked from “A post” on Alice, and by Bob".
@@ -210,7 +245,7 @@ class SuggestionFinder {
     final toBeat = await _promiseToBeatInBackground(ranking.ranker, _newestPosts(model));
     if (stopped) return;
     for (final site in today) {
-      await _lookAt(site, sites[site]!.page, ranking.ranker, toBeat, now);
+      await _lookAt(site, sites[site]!.page, ranking.ranker, toBeat, model: model, now: now);
       if (stopped) return;
     }
   }
@@ -222,15 +257,23 @@ class SuggestionFinder {
       store.postFacts(model: model, ids: [for (final post in posts) post.id]),
   ];
 
-  Future<void> _lookAt(String site, Uri page, Ranker ranker, double toBeat, DateTime now) async {
+  Future<void> _lookAt(
+    String site,
+    Uri page,
+    Ranker ranker,
+    double toBeat, {
+    required String? model,
+    required DateTime now,
+  }) async {
     final (outcome, blog) = await _tryToFind(page);
     if (stopped) return;
     if (blog == null) {
       store.saveSite(site, outcome, at: now);
       return;
     }
-    final predictions = await _predict(blog, ranker, now);
+    final posts = await _factsOf(blog, now);
     if (stopped) return;
+    final predictions = posts.map(ranker.predict).toList();
     final promise = Promise.of(predictions);
     final best = predictions.indexed.reduce((a, b) => b.$2.mean > a.$2.mean ? b : a).$1;
     final bestPost = blog.newest[best].title;
@@ -246,7 +289,9 @@ class SuggestionFinder {
         expected: promise.cautious.clamp(0.0, 1.0),
         postsPerWeek: blog.postsPerWeek,
         bestPost: bestPost.isEmpty ? null : bestPost,
+        topic: _mean([for (final post in posts) ?post.bodyVector]),
       ),
+      model: model,
     );
   }
 
@@ -263,23 +308,21 @@ class SuggestionFinder {
     }
   }
 
-  /// What the ranker expects of each of [blog]'s newest posts.
-  Future<List<Prediction>> _predict(NewBlog blog, Ranker ranker, DateTime now) async {
+  /// What the ranker needs to know about each of [blog]'s newest posts.
+  Future<List<PostFacts>> _factsOf(NewBlog blog, DateTime now) async {
     final vectors = await Future.wait([
       for (final post in blog.newest) embed(post.title, post.html),
     ]);
     return [
       for (final (i, post) in blog.newest.indexed)
-        ranker.predict(
-          PostFacts(
-            id: _notSaved,
-            blogId: _notSaved,
-            title: post.title,
-            words: post.words,
-            firstSeen: now,
-            titleVector: vectors[i]?.title,
-            bodyVector: vectors[i]?.body,
-          ),
+        PostFacts(
+          id: _notSaved,
+          blogId: _notSaved,
+          title: post.title,
+          words: wordCount(post.html),
+          firstSeen: now,
+          titleVector: vectors[i]?.title,
+          bodyVector: vectors[i]?.body,
         ),
     ];
   }
@@ -287,6 +330,18 @@ class SuggestionFinder {
   /// The id of a post or blog that is not in the library, which the ranker
   /// takes as one it knows nothing of.
   static const _notSaved = -1;
+}
+
+/// The mean of [vectors], or null if there are none.
+Float32List? _mean(List<Float32List> vectors) {
+  if (vectors.isEmpty) return null;
+  final mean = Float32List(vectors.first.length);
+  for (final vector in vectors) {
+    for (var i = 0; i < mean.length; i++) {
+      mean[i] += vector[i] / vectors.length;
+    }
+  }
+  return mean;
 }
 
 /// Finds the links on another isolate: parsing every post you liked takes too

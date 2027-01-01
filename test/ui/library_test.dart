@@ -3,6 +3,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:larder/core/answers.dart';
 import 'package:larder/core/discovery.dart';
 import 'package:larder/core/feed.dart';
 import 'package:larder/core/opml.dart';
@@ -176,22 +177,21 @@ void main() {
     /// The sites looked at, in order.
     late List<String> visited;
 
-    NewBlog blogAbout(String subject) => NewBlog(
-      feedUrl: Uri.parse('https://${subject}s.example/feed'),
+    NewBlog blogAbout(String subject, {Uri? feed}) => NewBlog(
+      feedUrl: feed ?? Uri.parse('https://${subject}s.example/feed'),
       siteUrl: Uri.parse('https://${subject}s.example/'),
       title: 'All about ${subject}s',
       postsPerWeek: 1,
       newest: [
         for (var i = 0; i < 4; i++)
-          (
+          NewPost(
             title: 'Post $i about the $subject',
             html: '<p>The $subject and the garden, part $i.</p>',
-            words: 7,
           ),
       ],
     );
 
-    Future<NewBlog?> find(Uri page) async {
+    Future<NewBlog?> findOnFakeWeb(Uri page) async {
       visited.add(page.host);
       return switch (page.host) {
         'cats.example' => blogAbout('cat'),
@@ -204,13 +204,14 @@ void main() {
       Store? store,
       Lists lists = const Lists(),
       DateTime Function() clock = DateTime.now,
+      Future<NewBlog?> Function(Uri page)? find,
     }) async {
       final library = Library(
         store ?? storeWithHistory(ending: links),
         modelFolder: model,
         lists: lists,
         clock: clock,
-        findBlog: find,
+        findBlog: find ?? findOnFakeWeb,
       );
       addTearDown(library.dispose);
       await library.embedUnembedded();
@@ -254,6 +255,33 @@ void main() {
       expect(library.store.unwantedSites(), containsAll(['cats.example', 'blogs.example']));
     });
 
+    test('what you say to one is kept, to learn from; unsubscribing takes back a yes', () async {
+      final web = await FakeWeb.start();
+      addTearDown(web.close);
+      web.pages['/feed'] = ('application/rss+xml', rssFeed('Cats', [('a', 'A cat', '')]));
+      final library = await rankedLibrary(
+        find: (_) async => blogAbout('cat', feed: web.url('/feed')),
+      );
+      List<Answer> answers() => library.store.suggestionAnswers(model: 'tiny test model');
+      await library.lookForSuggestions();
+      final cats = library.suggestions.single;
+      expect(cats.topic, isNotNull);
+
+      await library.subscribe('${cats.feedUrl}');
+      expect(answers().single.subscribed, isTrue);
+      expect(answers().single.blog.topic, cats.topic);
+
+      library.unsubscribe(library.blogs.firstWhere((blog) => blog.feedUrl == cats.feedUrl).id);
+      expect(answers().single.subscribed, isFalse);
+    });
+
+    test('turning one down is kept too', () async {
+      final library = await rankedLibrary();
+      await library.lookForSuggestions();
+      library.dismissSuggestion(library.suggestions.single);
+      expect(library.store.suggestionAnswers().single.subscribed, isFalse);
+    });
+
     test('turned off, no site is visited; turned on, they are at once', () async {
       final library = await rankedLibrary(lists: const Lists(suggestions: false));
       await library.lookForSuggestions();
@@ -280,9 +308,23 @@ void main() {
       expect(visited, isEmpty);
     });
 
+    test('closing as a look starts stops it cleanly', () async {
+      final library = Library(
+        storeWithHistory(ending: links),
+        modelFolder: model,
+        findBlog: findOnFakeWeb,
+      );
+      await library.embedUnembedded();
+      await library.refitRanking();
+      final looking = library.lookForSuggestions();
+      library.dispose();
+      await looking;
+      expect(visited, isEmpty);
+    });
+
     test('closing during a look stops cleanly', () async {
       final store = storeWithHistory(ending: links);
-      final library = Library(store, modelFolder: model, findBlog: find);
+      final library = Library(store, modelFolder: model, findBlog: findOnFakeWeb);
       await library.embedUnembedded();
       await library.refitRanking();
       final looking = library.lookForSuggestions();

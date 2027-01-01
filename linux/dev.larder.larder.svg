@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <!-- A jar from the larder, with a feed kept in it. -->
+  <defs>
+    <linearGradient id="shelf" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3f6f5c"/>
+      <stop offset="1" stop-color="#294a3e"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="112" height="112" rx="26" fill="url(#shelf)"/>
+  <rect x="37" y="21" width="54" height="15" rx="5" fill="#e8a14a"/>
+  <path d="M42 40h44c0 6 11 9 11 20v36a11 11 0 0 1-11 11H42a11 11 0 0 1-11-11V60c0-11 11-14 11-20z"
+        fill="#fbf3e4"/>
+  <g fill="none" stroke="#c8642d" stroke-width="7.5" stroke-linecap="round">
+    <path d="M48 75.5a17 17 0 0 1 17 17"/>
+    <path d="M48 60a32.5 32.5 0 0 1 32.5 32.5"/>
+  </g>
+  <circle cx="50.5" cy="90" r="5.5" fill="#c8642d"/>
+</svg>

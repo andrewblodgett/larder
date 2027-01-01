@@ -572,6 +572,33 @@ void main() {
       expect(store.unwantedSites(), {'bob.example', 'bobs-old.example'});
     });
 
+    test('have their topic only from the model in use, as do your answers', () {
+      final bob = SuggestedBlog(
+        site: 'bob.example',
+        feedUrl: Uri.parse('https://bob.example/feed'),
+        siteUrl: Uri.parse('https://bob.example/'),
+        title: 'Bob',
+        expected: 0.7,
+        postsPerWeek: 2,
+        topic: Float32List.fromList([1, 0.5]),
+      );
+      store.saveSite('bob.example', SiteOutcome.found, at: now, found: bob, model: 'small');
+      expect(store.foundBlogs(model: 'large').single.topic, isNull);
+      final found = store.foundBlogs(model: 'small').single;
+      expect(found.topic, [1, 0.5]);
+
+      store.saveAnswer(found, subscribed: true, at: now, model: 'small');
+      final answer = store.suggestionAnswers(model: 'small').single;
+      expect(answer.subscribed, isTrue);
+      expect(answer.blog.topic, [1, 0.5]);
+      expect(answer.blog.support, 0.8);
+      expect(answer.blog.postsPerWeek, 2);
+      expect(store.suggestionAnswers(model: 'large').single.blog.topic, isNull);
+
+      store.takeBackSubscribing(bob.feedUrl);
+      expect(store.suggestionAnswers().single.subscribed, isFalse);
+    });
+
     test('how long a look at a site holds depends on what came of it', () {
       store.saveSite('bob.example', SiteOutcome.unreachable, at: now);
       expect(sites(), isEmpty);
@@ -598,6 +625,7 @@ void main() {
       ..execute('DROP TABLE site_links')
       ..execute('DROP TABLE linked_sites')
       ..execute('DROP TABLE unwanted_sites')
+      ..execute('DROP TABLE suggestion_answers')
       ..execute('DROP INDEX events_by_kind')
       ..execute('ALTER TABLE posts DROP COLUMN counted')
       ..execute('ALTER TABLE posts DROP COLUMN embedded_with')

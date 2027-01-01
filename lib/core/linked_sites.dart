@@ -16,6 +16,10 @@ String siteOf(Uri page) {
   return host.startsWith('www.') ? host.substring(4) : host;
 }
 
+/// Whether [page] is on the same site as one of [addresses].
+bool isOnSite(Uri page, List<Uri> addresses) =>
+    addresses.any((address) => siteOf(address) == siteOf(page));
+
 /// A post you liked, as the search for links in it needs it.
 class LikedPost {
   const LikedPost({
