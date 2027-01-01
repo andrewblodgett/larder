@@ -289,13 +289,20 @@ how high the posts you actually opened sat in Home. The newest refit is always u
 not adopting one that scores worse is still to do. The history goes in a quiet Numbers page (like the
 journal's) for when you're curious, and stays out of sight otherwise.
 
-### Reasons (blog page)
+### Reasons
 
 For a demoted post, show the predicted stars and the term contributing most
 negatively, phrased in plain words: a series title, this blog's average, or the most
 similar post you skipped ("similar to *Links for October*, which you didn't open").
 Promoted posts can say the same in reverse ("similar to *Why is the human body so
 crap except for the liver?*, which you rated 4.5★").
+
+Home says why each post is there, with no stars: that its blog is pinned or is given a
+turn, or else what multiplied its claim most, over an average post's from a blog that
+posts as often as most. That is the term of the prediction that raised it most, or
+how much less often than most its blog posts. A post nothing raised is there
+because it is new, and says so. The reason is worked out and kept with the day's list,
+so it is why the post was placed, not what the ranker thinks since.
 
 ### Suggesting blogs
 
@@ -504,6 +511,12 @@ link resolves, and every footnote reference finds its footnote.
      rows you opened from those you passed over. It stays at 7 days until 20 of each have been shown, and moves
      only for an area under the curve better by 0.02. A blog's score counts only unread posts.
    - Cold start: at least 50 posts with a value, 10 of them opened.
+   - Turned down: the thumbs down on Home gives a post the value 0 with variance
+     (0.5 / 4.5)², as sure as to half a star and ten times as sure as passing it
+     over, until you read or rate it. The ranker is fitted again (about a second
+     with 6,000 posts) before the next best claim takes the place. In simulation
+     it lowers what is expected of the 20 posts most like it by about 7%, and of
+     the rest of its blog by about 2.5%.
    - Quiet blogs come through with a post predicted at least 4★, and Home shows
      only that post of theirs.
    - Picks: up to 12 unread posts from the last 30 days, at most 2 a blog, Quiet
@@ -613,7 +626,7 @@ link resolves, and every footnote reference finds its footnote.
      size (`window.ini`, written by the runner). A second launch hands its
      activation token to the first, whose window comes forward.
 
-   - Suggested blogs at the end of Blogs (schema 11), from the links in posts you
+   - Suggested blogs at the end of Blogs (schema 12), from the links in posts you
      liked; §5 has how. A setting turns it off.
 
 The ranker is fifth on purpose. It needs real reading data, and steps 1 to 4 give

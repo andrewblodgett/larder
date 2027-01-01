@@ -96,23 +96,48 @@ Future<Ranking?> _rankInBackground({
   ),
 );
 
-/// Draws Home's order on another isolate: every unread post is scored afresh
-/// under the drawn weights, too many to do between frames.
-Future<List<int>> _drawHomeInBackground(
+/// An order for Home: its posts' ids, and why each is there, by id, for those
+/// with a reason to give.
+typedef _HomeOrder = ({List<int> ids, Map<int, String> reasons});
+
+/// What the ranker makes of the posts Home may have.
+class _Scored {
+  const _Scored(
+    this.candidates, {
+    required this.ranking,
+    required this.facts,
+    required this.ages,
+    required this.postsPerWeek,
+  });
+
+  final List<HomeCandidate> candidates;
+  final Ranking ranking;
+
+  /// By post id.
+  final Map<int, PostFacts> facts;
+  final Map<int, Duration> ages;
+
+  /// By blog id.
+  final Map<int, double> postsPerWeek;
+}
+
+/// Scores the posts Home may have on another isolate: every unread post is
+/// scored afresh under the drawn weights, too many to do between frames.
+Future<List<HomeCandidate>> _scoreInBackground(
   Ranking ranking,
   List<PostFacts> posts,
   Map<int, Duration> ages,
   Map<int, PostHistory> histories,
   Map<int, double> postsPerWeek,
-  Map<int, Level> levels,
-  DateTime now, {
-  required int length,
-}) => Isolate.run(() {
+  DateTime now,
+) => Isolate.run(() {
   // The same draw all day, so taking the order again moves only what changed.
   final random = math.Random(homeDay(now).millisecondsSinceEpoch);
-  final candidates = ranking.homeCandidates(posts, ages, histories, postsPerWeek, random, now: now);
-  return arrangeHome(candidates, levels, length: length);
+  return ranking.homeCandidates(posts, ages, histories, postsPerWeek, random, now: now);
 });
+
+/// The middle one of [numbers], of which there is at least one.
+double _median(Iterable<double> numbers) => (numbers.toList()..sort())[numbers.length ~/ 2];
 
 class Library extends ChangeNotifier {
   Library(
@@ -131,7 +156,7 @@ class Library extends ChangeNotifier {
     if (drawnAt != null && homeDay(drawnAt) == homeDay(clock())) {
       _hasTodaysList = true;
       _homeTakenAt = drawnAt;
-      _homeIds = store.homeOrder();
+      _homeOrder = (ids: store.homeOrder(), reasons: store.homeReasons());
     } else {
       _takeHomeOrder();
     }
@@ -164,7 +189,11 @@ class Library extends ChangeNotifier {
   /// open stays in its place, dimmed, until the order is taken again.
   List<Post> get home => _home;
   List<Post> _home = const [];
-  List<int> _homeIds = const [];
+  _HomeOrder _homeOrder = (ids: const [], reasons: const {});
+
+  /// Why [post] is on Home, or null if nothing stands out (or before the
+  /// ranker has enough to go on).
+  String? homeReasonFor(Post post) => _homeOrder.reasons[post.id];
 
   /// Goes up each time Home takes a new order, which it then shows from the
   /// top.
@@ -182,11 +211,12 @@ class Library extends ChangeNotifier {
   bool homeInUse = false;
 
   /// The order Home would have if it were not in use, or null if it has it.
-  List<int>? _nextHomeIds;
+  _HomeOrder? _nextHomeOrder;
 
   /// Whether the day's list waits to be shown on Home, with posts not there yet
   /// ([showNewPosts]).
-  bool get newPostsWaiting => _nextHomeIds?.any((id) => !_homeIds.contains(id)) ?? false;
+  bool get newPostsWaiting =>
+      _nextHomeOrder?.ids.any((id) => !_homeOrder.ids.contains(id)) ?? false;
 
   /// When Home's order was last taken.
   late DateTime _homeTakenAt;
@@ -708,23 +738,27 @@ class Library extends ChangeNotifier {
   void _takeHomeOrder({bool waitIfInUse = false}) {
     final now = clock();
     _homeTakenAt = now;
-    final posts = [
-      for (final post in store.postsWithIds(store.unreadSince(now.subtract(_lists.homeReach))))
-        if (_lists.paywalled || !post.paywalled) post,
-    ];
-    final levels = {for (final blog in store.blogs()) blog.id: blog.level};
     final ranking = _ranking;
     if (ranking == null) {
-      _showOrder(_orderWithoutRanker(posts, levels), waitIfInUse: waitIfInUse);
+      _showOrder(_orderWithoutRanker(_postsForHome(now), _levels), waitIfInUse: waitIfInUse);
       return;
     }
-    unawaited(_drawHome(ranking, posts, levels, now, waitIfInUse: waitIfInUse));
+    unawaited(_drawHome(ranking, now, waitIfInUse: waitIfInUse));
   }
+
+  /// The posts Home may have at [now].
+  List<Post> _postsForHome(DateTime now) => [
+    for (final post in store.postsWithIds(store.unreadSince(now.subtract(_lists.homeReach))))
+      if (_lists.paywalled || !post.paywalled) post,
+  ];
+
+  /// Each blog's level, by its id.
+  Map<int, Level> get _levels => {for (final blog in store.blogs()) blog.id: blog.level};
 
   /// [posts] newest first, but until the ranker's first fit is done, those it
   /// placed the last time Larder ran come before the rest, as they were then:
   /// Home opens as you left it.
-  List<int> _orderWithoutRanker(List<Post> posts, Map<int, Level> levels) {
+  _HomeOrder _orderWithoutRanker(List<Post> posts, Map<int, Level> levels) {
     final places = {
       if (!_triedRanking)
         for (final (place, id) in store.homeOrder().indexed) id: place,
@@ -737,69 +771,160 @@ class Library extends ChangeNotifier {
       for (final post in posts)
         if (!places.containsKey(post.id)) post,
     ]..sort((a, b) => b.published.compareTo(a.published));
-    return arrangeHome(
-      [
-        for (final (place, post) in [...placed, ...others].indexed)
-          HomeCandidate(
-            id: post.id,
-            blogId: post.blogId,
-            claim: -place.toDouble(),
-            passesQuietBar: places.containsKey(post.id),
-          ),
-      ],
+    final arranged = arrangeHome(
+      _inTurn([...placed, ...others], passQuietBar: places.keys.toSet()),
       levels,
       length: _lists.homeLength,
       // In just this order.
       keptPerPlace: 1,
     );
+    return (
+      ids: [for (final place in arranged) place.id],
+      reasons: _triedRanking ? const {} : store.homeReasons(),
+    );
   }
 
-  /// Gives Home the order [ids], and keeps it if it is the day's list, for
+  /// [posts] with claims to Home in the order they are in. Of Quiet blogs', only
+  /// those in [passQuietBar] may be on it.
+  static List<HomeCandidate> _inTurn(List<Post> posts, {Set<int> passQuietBar = const {}}) => [
+    for (final (place, post) in posts.indexed)
+      HomeCandidate(
+        id: post.id,
+        blogId: post.blogId,
+        claim: -place.toDouble(),
+        passesQuietBar: passQuietBar.contains(post.id),
+      ),
+  ];
+
+  /// Gives Home [order], and keeps it if it is the day's list, for
   /// when Larder next starts.
-  void _showOrder(List<int> ids, {required bool waitIfInUse}) {
-    if (_hasTodaysList) store.saveHomeOrder(ids, at: _homeTakenAt);
+  void _showOrder(_HomeOrder order, {required bool waitIfInUse}) {
+    if (_hasTodaysList) {
+      store.saveHomeOrder(order.ids, reasons: order.reasons, at: _homeTakenAt);
+    }
     if (waitIfInUse && homeInUse) {
-      _nextHomeIds = ids;
+      _nextHomeOrder = order;
       return;
     }
-    _nextHomeIds = null;
-    _homeIds = ids;
+    _nextHomeOrder = null;
+    _homeOrder = order;
     _homeOrderNumber++;
   }
 
   /// Gives Home the order that has been waiting, new posts and all.
   void showNewPosts() {
-    final next = _nextHomeIds;
+    final next = _nextHomeOrder;
     if (next == null) return;
-    _showOrder(next, waitIfInUse: false);
+    final wanted = next.ids.where((id) => !store.isTurnedDown(id)).toList();
+    _showOrder((ids: wanted, reasons: next.reasons), waitIfInUse: false);
     _reload();
   }
 
-  Future<void> _drawHome(
-    Ranking ranking,
-    List<Post> posts,
-    Map<int, Level> levels,
-    DateTime now, {
-    required bool waitIfInUse,
-  }) async {
+  Future<void> _drawHome(Ranking ranking, DateTime now, {required bool waitIfInUse}) async {
+    final levels = _levels;
+    final scored = await _score(ranking, _postsForHome(now), now);
+    // A newer take may have finished first.
+    if (_disposed || _homeTakenAt != now) return;
+    final places = arrangeHome(scored.candidates, levels, length: _lists.homeLength);
+    _showOrder((
+      ids: [for (final place in places) place.id],
+      reasons: {for (final place in places) place.id: ?_reasonFor(place, scored)},
+    ), waitIfInUse: waitIfInUse);
+    _reload();
+  }
+
+  Future<_Scored> _score(Ranking ranking, List<Post> posts, DateTime now) async {
     final postIds = [for (final post in posts) post.id];
     final facts = store.postFacts(model: _modelName, ids: postIds);
     final histories = {for (final post in store.histories(ids: postIds)) post.postId: post};
     final ages = {for (final post in posts) post.id: now.difference(post.published)};
-    final ids = await _drawHomeInBackground(
-      ranking,
-      facts,
-      ages,
-      histories,
-      store.postsPerWeek(now: now),
-      levels,
-      now,
-      length: _lists.homeLength,
+    final postsPerWeek = store.postsPerWeek(now: now);
+    return _Scored(
+      await _scoreInBackground(ranking, facts, ages, histories, postsPerWeek, now),
+      ranking: ranking,
+      facts: {for (final post in facts) post.id: post},
+      ages: ages,
+      postsPerWeek: postsPerWeek,
     );
-    // A newer take may have finished first.
-    if (_disposed || _homeTakenAt != now) return;
-    _showOrder(ids, waitIfInUse: waitIfInUse);
-    _reload();
+  }
+
+  String? _reasonFor(HomePlace place, _Scored scored) {
+    final post = scored.facts[place.id]!;
+    final prediction = scored.ranking.predict(post);
+    return homeReason(
+      wonBy: place.wonBy,
+      prediction: prediction,
+      age: scored.ages[post.id]!,
+      postsPerWeek: scored.postsPerWeek[post.blogId]!,
+      usualPostsPerWeek: _median(scored.postsPerWeek.values),
+      closest: _closestTo(prediction),
+    );
+  }
+
+  /// The posts on Home you have turned down that still have their places.
+  final _leavingHome = <int>{};
+
+  bool isLeavingHome(Post post) => _leavingHome.contains(post.id);
+
+  /// Records that [post], on Home, does not interest you, and gives its place
+  /// to the next best, once the ranker has learned from it.
+  Future<void> turnDown(Post post) async {
+    if (isLeavingHome(post)) return;
+    final others = _leavingHome.isNotEmpty;
+    _leavingHome.add(post.id);
+    store.recordTurnedDown(post.id);
+    notifyListeners();
+    // One at a time, so that no two places get the same post: the call that
+    // is replacing the others goes on to this one.
+    if (others) return;
+    while (_leavingHome.isNotEmpty) {
+      await refitRanking();
+      if (_disposed) return;
+      final next = _leavingHome.first;
+      await _replaceOnHome(next);
+      if (_disposed) return;
+      _leavingHome.remove(next);
+      _reload();
+    }
+  }
+
+  /// Gives the place of the post [turnedDown] to the next best, or if there is
+  /// none, closes the gap.
+  Future<void> _replaceOnHome(int turnedDown) async {
+    final now = clock();
+    final ranking = _ranking;
+    final posts = _postsForHome(now);
+    final scored = ranking == null ? null : await _score(ranking, posts, now);
+    if (_disposed) return;
+    final onHome = store.postsWithIds(_homeOrder.ids);
+    final place = onHome.indexWhere((post) => post.id == turnedDown);
+    // Home may have taken a new order meanwhile.
+    if (place < 0) return;
+    final candidates =
+        scored?.candidates ?? _inTurn(posts..sort((a, b) => b.published.compareTo(a.published)));
+    final replacement = replacementFor(
+      place,
+      [for (final post in onHome) post.blogId],
+      [
+        for (final candidate in candidates)
+          if (!_homeOrder.ids.contains(candidate.id)) candidate,
+      ],
+      _levels,
+      keptPerPlace: scored == null ? 1 : keptPerPlaceTaken,
+    );
+    final reason = scored == null || replacement == null
+        ? null
+        : _reasonFor((id: replacement.id, wonBy: WonBy.claim), scored);
+    _homeOrder = (
+      ids: [
+        for (final post in onHome)
+          if (post.id != turnedDown) post.id else ?replacement?.id,
+      ],
+      reasons: {..._homeOrder.reasons, ?replacement?.id: ?reason},
+    );
+    if (_hasTodaysList) {
+      store.saveHomeOrder(_homeOrder.ids, reasons: _homeOrder.reasons, at: _homeTakenAt);
+    }
   }
 
   /// The model whose vectors the ranker reads, once the workers are up.
@@ -811,18 +936,14 @@ class Library extends ChangeNotifier {
   String? noteFor(Post post) {
     final prediction = post.read ? null : predictionFor(post);
     if (prediction == null) return null;
-    return note(
-      prediction,
-      closest: switch (prediction.closest) {
-        final id? => _neighbour(id),
-        null => null,
-      },
-    );
+    return note(prediction, closest: _closestTo(prediction));
   }
 
-  Neighbour? _neighbour(int postId) {
-    final post = store.post(postId);
-    if (post == null) return null;
+  /// The judged post [prediction] leans on most, if there is one.
+  Neighbour? _closestTo(Prediction prediction) {
+    final postId = prediction.closest;
+    final post = postId == null ? null : store.post(postId);
+    if (postId == null || post == null) return null;
     final stars = store.rating(postId);
     return Neighbour(
       title: post.title,
@@ -830,6 +951,8 @@ class Library extends ChangeNotifier {
           ? ValueSource.rated
           : post.read
           ? ValueSource.read
+          : store.isTurnedDown(postId)
+          ? ValueSource.turnedDown
           : ValueSource.skipped,
       stars: stars,
     );
@@ -1062,7 +1185,7 @@ class Library extends ChangeNotifier {
     _blogs = store.blogs();
     _latest = store.latestPosts(perBlog: postsPerBlogChoices.last);
     final now = clock();
-    _home = store.postsWithIds(_homeIds);
+    _home = store.postsWithIds(_homeOrder.ids);
     _started = store.startedPosts(since: now.subtract(continueLasts), through: readTimeThrough);
     _saved = store.savedPosts();
     _suggestions = _lists.suggestions ? bestSuggestions(store.foundBlogs()) : const [];

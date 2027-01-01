@@ -150,7 +150,7 @@ double claimOf(SuggestedBlog blog) {
   final support = blog.links.fold(0.0, (sum, link) => sum + link.value);
   final trust = 1 - math.pow(0.5, support);
   // Never 0, as on Home, so that the rest still decides.
-  return math.max(0.01, blog.expected) * keptForFrequency(blog.postsPerWeek) * trust;
+  return math.max(lowestClaimedValue, blog.expected) * frequencyFactor(blog.postsPerWeek) * trust;
 }
 
 /// The blogs to suggest among [found], the best first, each once however many

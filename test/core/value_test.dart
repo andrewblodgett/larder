@@ -22,6 +22,7 @@ PostHistory history({
   Duration? queuedAfter,
   Duration? lastReadAfter,
   bool saved = false,
+  bool turnedDown = false,
 }) => PostHistory(
   postId: id,
   blogId: 1,
@@ -38,6 +39,7 @@ PostHistory history({
   firstQueued: queuedAfter == null ? null : _seen.add(queuedAfter),
   lastReading: lastReadAfter == null ? null : _seen.add(lastReadAfter),
   saved: saved,
+  turnedDown: turnedDown,
 );
 
 /// The values [posts] have [later] after they were first seen.
@@ -214,6 +216,21 @@ void main() {
       );
       final rated = valuesOf([history(wait: Duration.zero, minutes: 3 / 60, stars: 5)]).single;
       expect(rated.value, 1);
+    });
+
+    test('a post turned down counts at once, ten times as surely as one passed over', () {
+      final turnedDown = history(shownAt: [0], turnedDown: true);
+      final value = valuesOf([turnedDown], later: Duration.zero).single;
+      expect(value.value, 0);
+      expect(value.variance, closeTo(skipVariance / 10, 0.001));
+      expect(value.source, ValueSource.turnedDown);
+      final readAfterAll = history(
+        wait: Duration.zero,
+        minutes: expectedMinutes(1000),
+        depth: 1,
+        turnedDown: true,
+      );
+      expect(valuesOf([readAfterAll]).single.source, ValueSource.read);
     });
 
     test('a post counts as passed over only after a day', () {

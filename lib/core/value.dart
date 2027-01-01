@@ -8,7 +8,8 @@
 /// learned from posts you both read and rated, and how far off ẽ is on posts
 /// left out of the fit (σ_ẽ) says how much reading alone is worth. A post you
 /// saw on Home and never opened counts as a weak 0, weaker the less likely you
-/// were to have looked at its row.
+/// were to have looked at its row. One you turned down there counts as a much
+/// surer 0, unless you read or rate it after all.
 ///
 /// Some of what you do says nothing about your taste, and is kept out:
 ///
@@ -54,6 +55,11 @@ const _shortestReading = Duration(seconds: 30);
 /// posts too, for want of time. It does not shrink as ratings show what your
 /// reading means: they say nothing about posts you did not open.
 const skipVariance = 0.125;
+
+/// How unsure turning a post down on Home leaves its value: to within half a
+/// star. That is ten times as sure as passing it over, which may have been for
+/// want of time, but less sure than a rating, as you have not read it.
+const turnedDownVariance = (0.5 / 4.5) * (0.5 / 4.5);
 
 /// Stars to the 0 to 1 scale: half a star is 0, five stars is 1.
 double starsToValue(double stars) => (stars - 0.5) / 4.5;
@@ -300,11 +306,20 @@ class LatentValue {
   final ValueSource source;
 }
 
-enum ValueSource { rated, read, skipped }
+enum ValueSource {
+  rated,
+  read,
+  turnedDown,
+  skipped;
+
+  /// Whether you gave the post more than a look at its title.
+  bool get isPicked => this == rated || this == read;
+}
 
 /// v̂ and Var(v̂) for every post there is evidence about at [now]: the
 /// inverse-variance weighted average of a rating and of what reading says; for
-/// a post seen and never opened, 0 with variance [skipVariance] over the chance
+/// a post turned down, 0 with variance [turnedDownVariance]; for one seen and
+/// never opened, 0 with variance [skipVariance] over the chance
 /// you looked at it.
 List<LatentValue> latentValues(
   List<PostHistory> history,
@@ -316,6 +331,7 @@ List<LatentValue> latentValues(
   for (final post in history)
     ?_rated(post, behaviour, readTime) ??
         _read(post, behaviour, readTime, now) ??
+        _turnedDown(post) ??
         _skipped(post, examination, now),
 ];
 
@@ -348,6 +364,9 @@ LatentValue? _read(
   final reading = behaviour.estimate(Behaviour.of(post, readTime, behaviour.tau));
   return _value(post, reading, behaviour.variance, ValueSource.read);
 }
+
+LatentValue? _turnedDown(PostHistory post) =>
+    post.turnedDown ? _value(post, 0, turnedDownVariance, ValueSource.turnedDown) : null;
 
 /// What not opening [post] says; null if you did pick it, it was never on
 /// screen, or you may yet open it.

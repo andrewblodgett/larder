@@ -22,14 +22,18 @@ const quietBar = 4.0;
 /// left. 1 would leave ignored posts where they are.
 const keptPerDayPassedOver = 0.7;
 
-/// How much less a post claims for its blog posting often: a blog's claims are
-/// multiplied by (1 + its posts a week)^−this. With ¼, a monthly blog's keep
+/// A post the ranker expects even less of claims as if it expected this, so
+/// that its age still tells it from others.
+const lowestClaimedValue = 0.01;
+
+/// How much less a post claims for its blog posting often (see
+/// [frequencyFactor]). With ¼, a monthly blog's keep
 /// 95%, a daily one's 59%, and those of a news site with 50 a day 23%. 0 would
 /// treat every blog alike.
 const frequencyPower = 0.25;
 
-/// The share of its claims a blog with [postsPerWeek] keeps (see [frequencyPower]).
-double keptForFrequency(double postsPerWeek) =>
+/// What the claims of a blog with [postsPerWeek] are multiplied by.
+double frequencyFactor(double postsPerWeek) =>
     math.pow(1 + postsPerWeek, -frequencyPower).toDouble();
 
 /// A post you opened counts as liked from this value: fine or better, as one
@@ -101,8 +105,7 @@ class Ranking {
       predictions,
       liked: {
         for (final value in values)
-          if (value.source != ValueSource.skipped && value.value >= _likedFrom)
-            value.postId: value.value,
+          if (value.source.isPicked && value.value >= _likedFrom) value.postId: value.value,
       },
     );
   }
@@ -113,7 +116,7 @@ class Ranking {
   /// A post's claim on Home's order among its blog's: its predicted value,
   /// fading with age and with each day you passed it over.
   static double _claim(double value, Duration age, double passedOver, Duration tau) =>
-      value.clamp(0.01, 1.0) *
+      value.clamp(lowestClaimedValue, 1.0) *
       math.exp(-math.max(0, age.inMinutes) / tau.inMinutes) *
       math.pow(keptPerDayPassedOver, passedOver);
 
@@ -203,8 +206,8 @@ class Ranking {
     HomeCandidate candidate(PostFacts post) {
       final expected = predict(post).mean;
       final age = ages[post.id] ?? Duration.zero;
-      final rarity = keptForFrequency(postsPerWeek[post.blogId] ?? 0);
-      double claimOf(double value) => rarity * _claim(value, age, passedOver(post.id), homeTau);
+      final frequency = frequencyFactor(postsPerWeek[post.blogId] ?? 0);
+      double claimOf(double value) => frequency * _claim(value, age, passedOver(post.id), homeTau);
       return HomeCandidate(
         id: post.id,
         blogId: post.blogId,

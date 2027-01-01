@@ -1,5 +1,6 @@
-# Checks every push and pull request. On main it also builds the Linux app and
-# puts it on the release tagged "latest", where install.sh finds it.
+# Checks every push and pull request and builds the Linux app, all at once. On
+# main, when everything has passed, the app goes on the release tagged "latest",
+# where install.sh finds it.
 name: CI
 
 on:
@@ -28,16 +29,27 @@ jobs:
         run: flutter analyze
       - name: Test
         run: flutter test
-      - name: Check cosmic_kit
+
+  cosmic_kit:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
         working-directory: packages/cosmic_kit
-        run: |
-          flutter pub get
-          dart format --output=none --set-exit-if-changed -l 100 lib test example/lib example/test
-          flutter analyze
-          flutter test
+    steps:
+      - uses: actions/checkout@v6
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - run: flutter pub get
+      - name: Format
+        run: dart format --output=none --set-exit-if-changed -l 100 lib test example/lib example/test
+      - name: Analyze
+        run: flutter analyze
+      - name: Test
+        run: flutter test
 
   linux:
-    needs: check
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -68,7 +80,7 @@ jobs:
 
   release:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: linux
+    needs: [check, cosmic_kit, linux]
     runs-on: ubuntu-latest
     permissions:
       contents: write

@@ -129,6 +129,8 @@ void main() {
     await until(() => library.home.firstOrNull?.blogTitle == 'Blog 0');
     expect(library.home.first.blogTitle, 'Blog 0');
 
+    expect(library.homeReasonFor(library.home.first), isNotNull);
+
     final unread = store.postsOf(store.blogs().first.id).first;
     expect(library.noteFor(unread), startsWith('≈ '));
     final read = store.postsOf(store.blogs().first.id).last;
@@ -340,6 +342,8 @@ void main() {
       await until(() => first.home.any((post) => post.title == 'Another cat'));
       final todays = home(first);
       expect(todays, hasLength(12));
+      final reasons = [for (final post in first.home) first.homeReasonFor(post)];
+      expect(reasons.nonNulls, isNotEmpty);
       first.markOpened(first.home.first);
       await first.refresh();
       expect(home(first), todays);
@@ -350,6 +354,7 @@ void main() {
       await until(() => again.ranking != null && !again.refreshing);
       await Future<void>.delayed(const Duration(milliseconds: 200));
       expect(home(again), todays);
+      expect([for (final post in again.home) again.homeReasonFor(post)], reasons);
       expect(again.home.first.read, isTrue);
     });
 
@@ -386,6 +391,25 @@ void main() {
       await until(() => library.ranking != null && !library.refreshing);
       await Future<void>.delayed(const Duration(milliseconds: 200));
       expect(store.homeDrawnAt(), before);
+    });
+
+    test('posts you turn down give their places to others, and the ranker learns', () async {
+      final library = Library(store)..startRefreshing();
+      addTearDown(library.dispose);
+      await until(() => library.home.any((post) => post.title == 'Another cat'));
+      final before = home(library);
+      final [first, second, ...] = library.home;
+      final turningDown = [library.turnDown(first), library.turnDown(second)];
+      expect(home(library), before, reason: 'until the ranker has learned');
+      expect(library.isLeavingHome(first), isTrue);
+      await Future.wait(turningDown);
+      await until(() => !library.isLeavingHome(second));
+
+      final after = home(library);
+      expect(after.toSet(), hasLength(12));
+      expect(after.take(2), isNot(anyElement(isIn(before))));
+      expect(after.skip(2), before.skip(2), reason: 'the rest stay where they are');
+      expect(store.homeOrder(), after, reason: 'for the next start');
     });
 
     test('posts hidden for their paywall leave their places to others', () {

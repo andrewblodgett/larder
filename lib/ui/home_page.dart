@@ -1,8 +1,9 @@
 /// Home: one short list a day of unread posts from every blog you follow, the
 /// one you are most likely to want first (see core/home.dart). Before the
 /// ranker has enough to go on, newest first. Each post says which blog it is
-/// from; clicking it reads it. A post you have opened stays where it is,
-/// dimmed, until the next day, and the list says where it ends.
+/// from and why it is there; clicking it reads it. A post you have opened stays where it is,
+/// dimmed, until the next day, and the list says where it ends. One you turn
+/// down gives its place to another.
 ///
 /// It also notes which rows you have seen, and in which place (an
 /// "impression"), so the ranker can tell a post you passed over from one you
@@ -21,6 +22,7 @@ import 'app_state.dart';
 import 'column.dart';
 import 'empty_page.dart';
 import 'post_row.dart';
+import 'turn_down_button.dart';
 
 /// How long a row must be in view to count as seen.
 const seenAfter = Duration(seconds: 1);
@@ -156,13 +158,21 @@ class _HomePageState extends State<HomePage> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 for (final post in _rows)
-                  PostRow(
+                  Opacity(
                     key: _rowKeys.putIfAbsent(post.id, GlobalKey.new),
-                    post: post,
-                    from: post.blogTitle,
-                    minutes: library.readTime.minutes(post),
-                    onOpen: () => app.openPost(post),
-                    onOpenBehind: () => app.openPost(post, inBackground: true),
+                    opacity: library.isLeavingHome(post) ? 0.4 : 1,
+                    child: PostRow(
+                      post: post,
+                      from: post.blogTitle,
+                      reason: library.homeReasonFor(post),
+                      minutes: library.readTime.minutes(post),
+                      onOpen: () => app.openPost(post),
+                      onOpenBehind: () => app.openPost(post, inBackground: true),
+                      // A post you have read, you can rate.
+                      trailing: post.read
+                          ? const SizedBox(width: TurnDownButton.size)
+                          : TurnDownButton(onTap: () => library.turnDown(post)),
+                    ),
                   ),
                 _EndOfHome(onBlogs: () => app.show(LarderPage.blogs)),
               ],

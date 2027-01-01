@@ -21,7 +21,7 @@ import 'search.dart';
 import 'text.dart';
 
 /// Bumped whenever the schema changes; [Store] upgrades older files step by step.
-const schemaVersion = 11;
+const schemaVersion = 12;
 
 /// What came of looking at a post's page for the rest of its text.
 enum ArticleState {
@@ -431,6 +431,10 @@ class Store {
       _db.execute('ALTER TABLE home_order ADD COLUMN drawn_at INTEGER NOT NULL DEFAULT 0');
     });
     _step(11, () {
+      // Why each post is on Home, as shown under it (null: nothing to say).
+      _db.execute('ALTER TABLE home_order ADD COLUMN reason TEXT');
+    });
+    _step(12, () {
       // For suggesting blogs: what came of looking at the sites that posts you
       // liked link to (the columns after checked_at are null where there is no
       // blog); the posts that link to each site, looked at or not; and the
@@ -747,12 +751,13 @@ class Store {
     return [for (final id in ids) ?byId[id]];
   }
 
-  /// Ids of posts published since [since] that you have not read.
+  /// Ids of posts published since [since] that you have not read or turned down.
   List<int> unreadSince(DateTime since) => [
     for (final row in _db.select(
       '''
       SELECT id FROM posts WHERE published >= ? AND NOT EXISTS (
-        SELECT 1 FROM events WHERE events.post_id = posts.id AND events.kind = 'read'
+        SELECT 1 FROM events
+        WHERE events.post_id = posts.id AND events.kind IN ('read', 'turn_down')
       )
       ''',
       [since.millisecondsSinceEpoch],
@@ -1083,6 +1088,14 @@ class Store {
     if (already.isEmpty) _record(postId, 'read', at: at);
   }
 
+  /// Records that you are not interested in [postId]: Home no longer has it.
+  void recordTurnedDown(int postId, {DateTime? at}) => _record(postId, 'turn_down', at: at);
+
+  bool isTurnedDown(int postId) => _db.select(
+    "SELECT 1 FROM events WHERE post_id = ? AND kind = 'turn_down' LIMIT 1",
+    [postId],
+  ).isNotEmpty;
+
   void recordDepth(int postId, double depth, {DateTime? at}) =>
       _record(postId, 'depth', value: depth.clamp(0.0, 1.0), at: at);
 
@@ -1168,7 +1181,8 @@ class Store {
                MAX(CASE WHEN events.kind IN ('open', 'depth', 'dwell') THEN events.at END)
                  AS last_reading,
                MAX(CASE WHEN events.kind = 'depth' THEN events.value END) AS depth,
-               SUM(CASE WHEN events.kind = 'dwell' THEN events.value END) AS seconds
+               SUM(CASE WHEN events.kind = 'dwell' THEN events.value END) AS seconds,
+               MAX(events.kind = 'turn_down') AS turned_down
         FROM posts JOIN events ON events.post_id = posts.id $amongIds
         LEFT JOIN ratings ON ratings.post_id = posts.id
         GROUP BY posts.id
@@ -1190,6 +1204,7 @@ class Store {
           firstQueued: _time(row['first_queued']),
           lastReading: _time(row['last_reading']),
           saved: row['saved'] == 1,
+          turnedDown: row['turned_down'] == 1,
           depth: (row['depth'] as num? ?? 0).toDouble(),
           activeTime: Duration(milliseconds: ((row['seconds'] as num? ?? 0) * 1000).round()),
           stars: (row['stars'] as num?)?.toDouble(),
@@ -1269,24 +1284,33 @@ class Store {
   /// How many fits of each model are kept: there are several a day.
   static const fitsKept = 200;
 
-  /// Keeps [postIds] as Home's order, drawn [at] (or now), for the next start.
-  void saveHomeOrder(List<int> postIds, {DateTime? at}) => _inTransaction(() {
-    final drawnAt = (at ?? DateTime.now()).millisecondsSinceEpoch;
-    _db.execute('DELETE FROM home_order');
-    for (final (place, id) in postIds.indexed) {
-      // Only if it still exists: its blog may have gone as the order was drawn.
-      _db.execute(
-        'INSERT INTO home_order (post_id, place, drawn_at) SELECT id, ?, ? FROM posts WHERE id = ?',
-        [place, drawnAt, id],
-      );
-    }
-  });
+  /// Keeps [postIds] as Home's order, drawn [at] (or now), for the next start,
+  /// with the [reasons] they are there, by post id.
+  void saveHomeOrder(List<int> postIds, {Map<int, String> reasons = const {}, DateTime? at}) =>
+      _inTransaction(() {
+        final drawnAt = (at ?? DateTime.now()).millisecondsSinceEpoch;
+        _db.execute('DELETE FROM home_order');
+        for (final (place, id) in postIds.indexed) {
+          // Only if it still exists: its blog may have gone as the order was drawn.
+          _db.execute(
+            'INSERT INTO home_order (post_id, place, drawn_at, reason) '
+            'SELECT id, ?, ?, ? FROM posts WHERE id = ?',
+            [place, drawnAt, reasons[id], id],
+          );
+        }
+      });
 
   /// Home's order as last saved, less posts since removed.
   List<int> homeOrder() => [
     for (final row in _db.select('SELECT post_id FROM home_order ORDER BY place'))
       row['post_id'] as int,
   ];
+
+  /// Why posts are in Home's order as last saved, by post id.
+  Map<int, String> homeReasons() => {
+    for (final row in _db.select('SELECT post_id, reason FROM home_order WHERE reason NOT NULL'))
+      row['post_id'] as int: row['reason'] as String,
+  };
 
   /// When the order last saved was drawn, or null if there is none.
   DateTime? homeDrawnAt() => switch (_db.select('SELECT drawn_at FROM home_order LIMIT 1')) {
@@ -1443,6 +1467,7 @@ class PostHistory {
     this.firstQueued,
     this.lastReading,
     this.saved = false,
+    this.turnedDown = false,
   });
 
   final int postId;
@@ -1467,6 +1492,9 @@ class PostHistory {
 
   /// Whether it is saved for later.
   final bool saved;
+
+  /// Whether you said on Home that you are not interested.
+  final bool turnedDown;
 
   /// When you first picked it, to read at once or later; null if never.
   DateTime? get firstPicked => switch ((firstOpen, firstQueued)) {

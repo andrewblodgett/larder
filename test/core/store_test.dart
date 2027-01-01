@@ -152,6 +152,16 @@ void main() {
       expect(store.latestPosts()[alice]!.any((p) => p.read), isFalse); // it is not in the 3
     });
 
+    test('a post you turn down is not read, but no longer up for Home', () {
+      final post = store.postsOf(alice).last;
+      expect(store.isTurnedDown(post.id), isFalse);
+      store.recordTurnedDown(post.id, at: now);
+      expect(store.isTurnedDown(post.id), isTrue);
+      expect(store.post(post.id)!.read, isFalse);
+      expect(store.unreadSince(DateTime(2000)), isNot(contains(post.id)));
+      expect(store.histories(ids: [post.id]).single.turnedDown, isTrue);
+    });
+
     test('your name for a blog is kept when its feed renames itself, until you clear it', () {
       store.rename(bob, '  Bob, on gardens ');
       store.refreshed(bob, at: now, title: 'Bob’s New Title');
@@ -273,11 +283,12 @@ void main() {
     final [a, b] = store.postsOf(kept).map((post) => post.id).toList();
     final c = store.postsOf(gone).single.id;
     expect(store.homeDrawnAt(), isNull);
-    store.saveHomeOrder([b, c, a], at: now);
+    store.saveHomeOrder([b, c, a], reasons: {b: 'pinned', c: 'posts less than most'}, at: now);
     expect(store.homeOrder(), [b, c, a]);
     expect(store.homeDrawnAt()!.isAtSameMomentAs(now), isTrue);
     store.removeBlog(gone);
     expect(store.homeOrder(), [b, a]);
+    expect(store.homeReasons(), {b: 'pinned'});
     store.saveHomeOrder([c, a]);
     expect(store.homeOrder(), [a]);
   });

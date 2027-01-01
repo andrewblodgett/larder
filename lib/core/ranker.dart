@@ -94,7 +94,7 @@ class Ranker {
   /// Whether there is enough to fit on.
   static bool enoughData(List<LatentValue> values) =>
       values.length >= minimumValues &&
-      values.where((v) => v.source != ValueSource.skipped).length >= minimumOpened;
+      values.where((v) => v.source.isPicked).length >= minimumOpened;
 
   /// Fits on [values], about the posts in [posts] (every post, judged or not:
   /// PCA and series titles are learned from all of them). The report says how
@@ -569,11 +569,11 @@ class _HeldOutScore {
         : spearman([for (final v in rated) predicted(v)], [for (final v in rated) v.value]);
     final opened = [
       for (final v in heldOut)
-        if (v.source != ValueSource.skipped) predicted(v),
+        if (v.source.isPicked) predicted(v),
     ];
     final skipped = [
       for (final v in heldOut)
-        if (v.source == ValueSource.skipped) predicted(v),
+        if (!v.source.isPicked) predicted(v),
     ];
     final auc = opened.length < minimumHeldOut || skipped.length < minimumHeldOut
         ? null

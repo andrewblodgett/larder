@@ -67,6 +67,18 @@ blog posts, the lower its posts go, a daily blog's to about 60% of their claim a
 busy news site's to about a quarter. Each place a blog has on the list also takes 30%
 off its other posts, and no more than two in a row come from one blog.
 
+Under each post on Home is why it is there, whichever did most to raise it: "pinned",
+"on topics you read", "like a post you read", "you read this blog more than most", "a
+length you read", "a series you read", "posts less than most", or, when nothing else did,
+"because it's new". "Giving this blog a turn" marks the places at the end for blogs not
+on the list.
+
+The thumbs down at the end of a row says a post does not interest you. Larder learns
+from it at once, then gives its place to the next best post. It counts several
+times as much as passing the post over, and mostly against posts like it, not against
+its whole blog.
+The post is still on Blogs, and if you read or rate it after all, that counts instead.
+
 Blogs shows every blog you follow with its three newest posts, pinned blogs
 first, then the one that posted last. A post you have read is dimmed slightly
 and stays where it is. Click a blog's name for its page, with every post it has
