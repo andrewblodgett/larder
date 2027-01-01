@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:larder/core/feed.dart';
 import 'package:larder/core/opml.dart';
+import 'package:larder/core/settings.dart';
 import 'package:larder/core/store.dart';
 import 'package:larder/ui/library.dart';
 
@@ -151,11 +152,13 @@ void main() {
         html: '<p>The cat and the garden, part 25.</p>',
       ),
     ], now: now);
-    final library = Library(store, modelFolder: model);
+    // Room for both, however far it sinks.
+    final library = Library(store, modelFolder: model, lists: const Lists(homeLength: 150));
     addTearDown(library.dispose);
     await library.embedUnembedded();
+    final unranked = library.homeOrderNumber;
     await library.refitRanking();
-    await until(() => store.homeOrder().isNotEmpty);
+    await until(() => library.homeOrderNumber > unranked);
 
     final titles = [for (final post in library.home) post.title];
     expect(titles, containsAllInOrder(['Post 0-25 about the cat', ignored.title]));
@@ -166,8 +169,8 @@ void main() {
     late Store store;
     late int newest;
 
-    /// The library as it was last closed, its order drawn and saved, with a
-    /// post published since on Blog 0.
+    /// The library as it was last closed, yesterday, its order drawn and
+    /// saved, with a post published since on Blog 0.
     setUp(() async {
       web = await FakeWeb.start();
       addTearDown(web.close);
@@ -192,7 +195,7 @@ void main() {
         for (var i = 0; i < 25; i++)
           for (final posts in byBlog)
             if (i < posts.length) posts[i],
-      ]);
+      ], at: DateTime.now().subtract(const Duration(days: 1)));
       newest = store.postsOf(store.blogs().first.id).first.id;
     });
 
@@ -203,7 +206,69 @@ void main() {
       store.recordRead(newest);
       final library = Library(store);
       addTearDown(library.dispose);
-      expect(home(library), saved.where((id) => id != newest));
+      expect(home(library), saved.where((id) => id != newest).take(12));
+    });
+
+    test("the day's list holds: read posts stay, and nothing takes their place", () async {
+      final first = Library(store)..startRefreshing();
+      await until(() => first.home.any((post) => post.title == 'Another cat'));
+      final todays = home(first);
+      expect(todays, hasLength(12));
+      first.markOpened(first.home.first);
+      await first.refresh();
+      expect(home(first), todays);
+
+      // As after quitting: the store is the first library's, so not closed.
+      final again = Library(store)..startRefreshing();
+      addTearDown(again.dispose);
+      await until(() => again.ranking != null && !again.refreshing);
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      expect(home(again), todays);
+      expect(again.home.first.read, isTrue);
+    });
+
+    test('the next day brings a new list, once the blogs are checked', () async {
+      var time = DateTime.now();
+      final library = Library(store, clock: () => time)..startRefreshing();
+      addTearDown(library.dispose);
+      await until(() => library.home.any((post) => post.title == 'Another cat'));
+      final read = library.home.first;
+      library
+        ..homeInUse = true
+        ..markOpened(read)
+        ..startDayIfNew();
+      expect(home(library), contains(read.id), reason: 'still the same day');
+
+      time = time.add(const Duration(days: 1));
+      final blog0 = Uri.parse(store.blogs().first.feedUrl.toString()).path;
+      web.pages[blog0] = (
+        'application/rss+xml',
+        rssFeed('Blog 0', [('newer', 'A third cat', HttpDate.format(DateTime.now()))]),
+      );
+      library.startDayIfNew();
+      await until(() => library.home.any((post) => post.title == 'A third cat'));
+      expect(home(library), isNot(contains(read.id)));
+      expect(home(library), hasLength(12));
+    });
+
+    test('offline, the day waits for a check that reaches the blogs', () async {
+      await web.close();
+      final library = Library(store);
+      addTearDown(library.dispose);
+      final before = store.homeDrawnAt();
+      library.startRefreshing();
+      await until(() => library.ranking != null && !library.refreshing);
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      expect(store.homeDrawnAt(), before);
+    });
+
+    test('posts hidden for their paywall leave their places to others', () {
+      final paid = store.homeOrder().first;
+      store.saveArticle(paid, ArticleState.paywalled);
+      final library = Library(store, lists: const Lists(paywalled: false));
+      addTearDown(library.dispose);
+      expect(home(library), hasLength(12));
+      expect(home(library), isNot(contains(paid)));
     });
 
     test('Home changes once, when Larder has caught up, if you have not touched it', () async {

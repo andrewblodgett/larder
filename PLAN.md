@@ -91,7 +91,7 @@ No HTTP package; `dart:io` HttpClient covers conditional GET.
 | `events` | post_id, kind (impression / open / scroll / dwell / close), timestamp, value |
 | `ratings` | post_id, stars (0.5 to 5), timestamp |
 | `positions` | post_id, paragraph_index, offset_in_paragraph |
-| `home_order` | post_id, place: Home as last drawn, shown as Larder starts |
+| `home_order` | post_id, place, drawn_at: the day's Home, shown as Larder starts |
 | `fits` | timestamp, model (ranker / read time), hyperparameters, held-out scores, adopted (the last 200 of each model) |
 
 Every signal is stored as a raw event, and scores are derived from events. That way
@@ -102,8 +102,9 @@ important design decision in the project.
 
 ## 4. Views (tabs)
 
-**Home (Chef's Choice).** One list of the unread posts of the last two months,
-by claim (§5), drawn by Thompson sampling so posts the ranker is unsure of get a
+**Home (Chef's Choice).** One list a day of 12 unread posts (a setting) of the
+last two months, short enough to finish: read posts stay, dimmed, and nothing
+takes their place until the next day, from 4 a.m. By claim (§5), drawn by Thompson sampling so posts the ranker is unsure of get a
 turn, never more than 2 of one blog in a row. Newest first until the ranker has
 enough data. This is the main screen. (Built first as a per-blog Home plus a
 short Picks tab; folded together in milestone 7, when the per-blog Home and
@@ -123,7 +124,8 @@ reason for any post the ranker demoted.
 
 Overrides on top of the ranker. Three levels:
 
-- **Pinned:** always sorts to the top of Home.
+- **Pinned:** always sorts to the top of Home, in up to half its places (more only
+  when other blogs cannot fill the rest).
 - **Normal:** the ranker decides.
 - **Quiet:** stays off Home unless a post's predicted score clears a high bar.
   Always visible on Blogs and its own page.
@@ -553,8 +555,11 @@ link resolves, and every footnote reference finds its footnote.
      used to open newest first and rearrange twice. It takes one new order
      when the first check of the blogs and the first fit are both done, if
      nobody has touched Home; otherwise the order waits behind a "Show new
-     posts" link, with no count. Coming back to the window after an hour takes
-     the order again, as coming back to Home does. Frost, corners and the
+     posts" link, with no count. Since then, one list a day (schema 10 keeps
+     when it was drawn): reopening Larder the same day shows the same list, and
+     coming back to Home on a new day starts over as opening Larder does. A
+     check that finds the computer offline does not count as the day's first.
+     Ctrl+R takes a new list. Frost, corners and the
      window's icons are ready before the first frame. The window keeps its
      size (`window.ini`, written by the runner). A second launch hands its
      activation token to the first, whose window comes forward.

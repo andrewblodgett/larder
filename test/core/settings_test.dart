@@ -38,7 +38,13 @@ void main() {
         dimPictures: false,
         footnotes: Footnotes.atEnd,
       ),
-      lists: Lists(postsPerBlog: 5, readOnBlogs: false, paywalled: false, homeReachDays: 14),
+      lists: Lists(
+        postsPerBlog: 5,
+        readOnBlogs: false,
+        paywalled: false,
+        homeLength: 20,
+        homeReachDays: 14,
+      ),
       behaviour: Behaviour(
         fadeTopBar: true,
         markRead: MarkRead.afterReading,

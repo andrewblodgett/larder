@@ -20,7 +20,7 @@ import 'search.dart';
 import 'text.dart';
 
 /// Bumped whenever the schema changes; [Store] upgrades older files step by step.
-const schemaVersion = 9;
+const schemaVersion = 10;
 
 /// What came of looking at a post's page for the rest of its text.
 enum ArticleState {
@@ -360,6 +360,10 @@ class Store {
           place INTEGER NOT NULL
         )
       ''');
+    });
+    _step(10, () {
+      // When Home's order was drawn, as it holds for the day.
+      _db.execute('ALTER TABLE home_order ADD COLUMN drawn_at INTEGER NOT NULL DEFAULT 0');
     });
   }
 
@@ -1010,15 +1014,16 @@ class Store {
   /// How many fits of each model are kept: there are several a day.
   static const fitsKept = 200;
 
-  /// Keeps [postIds] as Home's order, for the next start.
-  void saveHomeOrder(List<int> postIds) => _inTransaction(() {
+  /// Keeps [postIds] as Home's order, drawn [at] (or now), for the next start.
+  void saveHomeOrder(List<int> postIds, {DateTime? at}) => _inTransaction(() {
+    final drawnAt = (at ?? DateTime.now()).millisecondsSinceEpoch;
     _db.execute('DELETE FROM home_order');
     for (final (place, id) in postIds.indexed) {
       // Only if it still exists: its blog may have gone as the order was drawn.
-      _db.execute('INSERT INTO home_order (post_id, place) SELECT id, ? FROM posts WHERE id = ?', [
-        place,
-        id,
-      ]);
+      _db.execute(
+        'INSERT INTO home_order (post_id, place, drawn_at) SELECT id, ?, ? FROM posts WHERE id = ?',
+        [place, drawnAt, id],
+      );
     }
   });
 
@@ -1027,6 +1032,12 @@ class Store {
     for (final row in _db.select('SELECT post_id FROM home_order ORDER BY place'))
       row['post_id'] as int,
   ];
+
+  /// When the order last saved was drawn, or null if there is none.
+  DateTime? homeDrawnAt() => switch (_db.select('SELECT drawn_at FROM home_order LIMIT 1')) {
+    [final row] => DateTime.fromMillisecondsSinceEpoch(row['drawn_at'] as int),
+    _ => null,
+  };
 
   /// The newest fit of [model] that was put in use, as saved.
   String? adoptedFit(String model) =>

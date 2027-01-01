@@ -5,15 +5,19 @@ import 'package:larder/core/store.dart';
 HomeCandidate post(int id, int blog, double claim, {bool sure = false}) =>
     HomeCandidate(id: id, blogId: blog, claim: claim, passesQuietBar: sure);
 
+/// A Home with room for everything, unless given a [length].
+List<int> arrange(List<HomeCandidate> posts, Map<int, Level> levels, {int length = 100}) =>
+    arrangeHome(posts, levels, length: length);
+
 void main() {
   test('the best claim first', () {
-    final order = arrangeHome([post(1, 1, 0.2), post(2, 2, 0.9), post(3, 3, 0.5)], const {});
+    final order = arrange([post(1, 1, 0.2), post(2, 2, 0.9), post(3, 3, 0.5)], const {});
     expect(order, [2, 3, 1]);
   });
 
   test('pinned blogs first; Quiet ones only with a post the ranker is sure of', () {
     final levels = {1: Level.normal, 2: Level.pinned, 3: Level.quiet};
-    final order = arrangeHome([
+    final order = arrange([
       post(1, 1, 0.9),
       post(2, 2, 0.1),
       post(3, 3, 0.8),
@@ -23,7 +27,7 @@ void main() {
   });
 
   test('no more than two in a row from one blog, while another has posts', () {
-    final order = arrangeHome([
+    final order = arrange([
       for (var i = 0; i < 5; i++) post(i, 1, 0.9 - i * 0.01),
       post(10, 2, 0.5),
       post(11, 2, 0.4),
@@ -31,8 +35,29 @@ void main() {
     expect(order, [0, 1, 10, 2, 3, 11, 4]);
   });
 
-  test('a long list stops at its length', () {
-    final many = [for (var i = 0; i < homeLength + 50; i++) post(i, i % 7, i.toDouble())];
-    expect(arrangeHome(many, const {}), hasLength(homeLength));
+  test('the best posts fill Home, and no more than fit', () {
+    final many = [for (var i = 0; i < 50; i++) post(i, i % 7, i.toDouble())];
+    expect(arrange(many, const {}, length: 4), [49, 48, 47, 46]);
+  });
+
+  test('pinned blogs take half of Home, and more only if nothing else would fill it', () {
+    const levels = {1: Level.pinned, 2: Level.pinned};
+    final pinned = [for (var i = 0; i < 8; i++) post(i, 1 + i % 2, 9.0 - i)];
+    final others = [for (var i = 10; i < 18; i++) post(i, i, 1)];
+    Iterable<int> pinnedOf(List<int> order) => order.where((id) => id < 10);
+
+    final full = arrange([...pinned, ...others], levels, length: 8);
+    expect(full.take(4), [0, 1, 2, 3]);
+    expect(pinnedOf(full), hasLength(4));
+
+    final short = arrange([...pinned, ...others.take(2)], levels, length: 8);
+    expect(short, hasLength(8));
+    expect(pinnedOf(short), hasLength(6));
+  });
+
+  test("Home's day runs from four in the morning", () {
+    final evening = homeDay(DateTime(2027, 1, 31, 23));
+    expect(homeDay(DateTime(2027, 2, 1, 3, 59)), evening);
+    expect(homeDay(DateTime(2027, 2, 1, 4)), isNot(evening));
   });
 }

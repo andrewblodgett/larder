@@ -250,8 +250,10 @@ void main() {
     final gone = store.addBlog(Uri.parse('https://gone.example/feed'), feed([post('c')]));
     final [a, b] = store.postsOf(kept).map((post) => post.id).toList();
     final c = store.postsOf(gone).single.id;
-    store.saveHomeOrder([b, c, a]);
+    expect(store.homeDrawnAt(), isNull);
+    store.saveHomeOrder([b, c, a], at: now);
     expect(store.homeOrder(), [b, c, a]);
+    expect(store.homeDrawnAt()!.isAtSameMomentAs(now), isTrue);
     store.removeBlog(gone);
     expect(store.homeOrder(), [b, a]);
     store.saveHomeOrder([c, a]);

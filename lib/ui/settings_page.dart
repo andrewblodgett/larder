@@ -189,6 +189,13 @@ class _SettingsPageState extends State<SettingsPage> {
             'Lists',
             children: [
               ChoiceRow<int>(
+                label: 'Posts on Home',
+                options: [for (final count in homeLengthChoices) (count, '$count')],
+                chosen: lists.homeLength,
+                onChoose: (count) => _lists((l) => l.copyWith(homeLength: count)),
+                note: 'Each day. Ctrl+R checks the blogs and gives you a new list sooner.',
+              ),
+              ChoiceRow<int>(
                 label: 'Home reaches',
                 options: const [
                   (14, '2 weeks'),

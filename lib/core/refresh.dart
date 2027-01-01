@@ -42,11 +42,19 @@ Future<(ParsedFeed, Map<String, ContentCounts>)> _parseInBackground(String body,
     });
 
 class RefreshSummary {
-  const RefreshSummary({required this.checked, required this.newPosts, required this.failed});
+  const RefreshSummary({
+    required this.checked,
+    required this.newPosts,
+    required this.failed,
+    required this.offline,
+  });
 
   final int checked;
   final int newPosts;
   final int failed;
+
+  /// Whether no blog at all could be reached.
+  final bool offline;
 }
 
 class Refresher {
@@ -89,10 +97,14 @@ class Refresher {
     }
 
     await Future.wait([for (var i = 0; i < math.min(maxConcurrent, due.length); i++) worker()]);
-    if (!stopped && due.isNotEmpty && _unreachable.length == due.length) {
-      store.excuseFailures(_unreachable);
-    }
-    return RefreshSummary(checked: due.length, newPosts: newPosts, failed: failed);
+    final offline = due.isNotEmpty && _unreachable.length == due.length;
+    if (!stopped && offline) store.excuseFailures(_unreachable);
+    return RefreshSummary(
+      checked: due.length,
+      newPosts: newPosts,
+      failed: failed,
+      offline: offline,
+    );
   }
 
   /// The blogs no connection could be made to in this round of checks.

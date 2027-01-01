@@ -28,15 +28,16 @@ the bookmarklet from Settings into a bookmark; clicking it on any blog hands the
 page to Larder. Coming from another reader, export your blogs there as an OPML
 file and bring them in from the first page or Settings.
 
-Larder opens as you left it: the same window size, and Home in the same order,
-less what you have read. Once it has checked the blogs, new posts take their
-places on Home, unless you have started using it; then it holds still, and "Show
-new posts" appears in the top bar for when you want them.
+Larder opens as you left it: the same window size, and the same Home for the rest
+of the day. The first time you open it on a new day, Home shows what you had not
+read until Larder has checked the blogs, then the new day's list, unless you have
+started using it; then it holds still, and "Show new posts" appears in the top bar
+for when you want them.
 
 Blogs are checked when the app opens and every half hour after
 (Settings can change that); a blog that keeps failing is left alone for longer
 each time, and says why on the Blogs page. Ctrl+R checks every blog at once, those
-included, and brings what is new to Home. Being
+included, and gives Home a new list. Being
 offline is not held against any of them.
 
 When a feed sends only the start of each post, Larder fetches the rest from the
@@ -52,13 +53,14 @@ page it links to, with what the feed said (on Hacker News, the points and a
 link to the comments) after it. Links to PDFs, videos and other pages without
 an article stay links.
 
-Home is one list of the posts you have not read from the last two months, the
-ones Larder expects you to like most first, fading with a post's age. A post you
+Home is one short list a day: twelve posts (Settings can change that) you have not
+read from the last two months, the ones Larder expects you to like most first,
+fading with a post's age. You can finish it: a post you read stays where it is,
+dimmed, and nothing takes its place until the next day, which starts at four in
+the morning. Every other post is on Blogs. A post you
 keep passing over sinks: each day you see it there and leave it takes 30% off
 its claim to a place. Until Larder has enough of your reading to go on, the
-newest come first. No more than two in a row come from one blog. The order holds
-still while you look at it: it is set when the app has caught up after opening,
-and again when you come back to Home after an hour.
+newest come first. No more than two in a row come from one blog.
 
 Blogs shows every blog you follow with its three newest posts, pinned blogs
 first, then the one that posted last. A post you have read is dimmed slightly
@@ -94,7 +96,7 @@ each unread post, and why ("≈ 2½★ · like “Links for October”, which yo
 didn't open").
 
 Each blog has a level, set on the Blogs page (point at a blog) or on its page:
-Pinned blogs' posts come first on Home, Quiet blogs' posts stay off it (unless
+Pinned blogs' posts come first on Home (in up to half its places), Quiet blogs' posts stay off it (unless
 one is a post Larder expects you to rate four stars or more), and Normal ones go
 where the order puts them. A blog that posts too much can go Quiet instead of
 being unsubscribed.
@@ -122,8 +124,9 @@ The defaults are meant to be good as they are.
   several and unsubscribe from them together. Import OPML… follows every feed
   in a file from another reader, keeping the names you gave them there;
   Export OPML… saves yours for one.
-- **Lists:** how close rows are, how far back Home looks, how many posts
-  each blog shows on Blogs, whether read or paywalled posts show.
+- **Lists:** how close rows are, how many posts Home has and how far back it
+  looks, how many posts each blog shows on Blogs, whether read or paywalled posts
+  show.
 - **Behaviour:** whether the top bar stays while you read or fades, whether opening a
   post makes it read or ten seconds of reading does, whether links to posts
   you follow open in Larder, whether tabs come back at start, starting at

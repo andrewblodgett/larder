@@ -31,16 +31,17 @@ Future<void> main(List<String> arguments) async {
   if (instance == null) exit(0);
   final store = Store.open('${dataFolder()}/larder.db');
   final settingsFile = File('${dataFolder()}/settings.json');
+  final settings = switch (readTextOrNull(settingsFile)) {
+    final String text => Settings.fromJsonText(text),
+    null => const Settings(),
+  };
   final ready = AppState(
-    library: Library(store, modelFolder: modelFolder()),
+    library: Library(store, modelFolder: modelFolder(), lists: settings.lists),
     window: AppWindow(),
     pictures: PictureCache.standard(),
     desktop: DesktopThemeWatcher.standard(),
     instance: instance,
-    settings: switch (readTextOrNull(settingsFile)) {
-      final String text => Settings.fromJsonText(text),
-      null => const Settings(),
-    },
+    settings: settings,
     settingsFile: settingsFile,
     sessionFile: File('${dataFolder()}/session.json'),
   )..restoreTabs();

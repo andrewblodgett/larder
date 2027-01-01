@@ -1,8 +1,8 @@
-/// Home: one list of unread posts from every blog you follow, the one you
-/// are most likely to want first (see core/home.dart). Before the ranker has
-/// enough to go on, newest first. Each post says which blog it is from;
-/// clicking it reads it. A post you have opened stays where it is, dimmed,
-/// until the order is taken again.
+/// Home: one short list a day of unread posts from every blog you follow, the
+/// one you are most likely to want first (see core/home.dart). Before the
+/// ranker has enough to go on, newest first. Each post says which blog it is
+/// from; clicking it reads it. A post you have opened stays where it is,
+/// dimmed, until the next day, and the list says where it ends.
 ///
 /// It also notes which rows you have seen, and in which place (an
 /// "impression"), so the ranker can tell a post you passed over from one you
@@ -46,7 +46,7 @@ class _HomePageState extends State<HomePage> {
 
   AppState get app => widget.app;
 
-  /// Coming back to the window: take the order again if it is old, and look
+  /// Coming back to the window: start the day if it is a new one, and look
   /// again, as rows may have arrived while it was away.
   late final AppLifecycleListener _lifecycle;
 
@@ -132,7 +132,7 @@ class _HomePageState extends State<HomePage> {
         for (final post in library.home)
           if (paywalled || !post.paywalled) post,
       ];
-      if (_rows.isEmpty) return _NothingOnHome(reach: library.homeReach);
+      if (_rows.isEmpty) return _NothingOnHome(reach: app.settings.lists.homeReach);
       final onPage = {for (final post in _rows) post.id};
       _rowKeys.removeWhere((id, _) => !onPage.contains(id));
       // Look once this layout is on screen.
@@ -164,6 +164,7 @@ class _HomePageState extends State<HomePage> {
                     onOpen: () => app.openPost(post),
                     onOpenBehind: () => app.openPost(post, inBackground: true),
                   ),
+                _EndOfHome(onBlogs: () => app.show(LarderPage.blogs)),
               ],
             ),
           ),
@@ -171,6 +172,28 @@ class _HomePageState extends State<HomePage> {
       );
     },
   );
+}
+
+/// The line under Home's last post: you are done.
+class _EndOfHome extends StatelessWidget {
+  const _EndOfHome({required this.onBlogs});
+
+  /// Goes to the Blogs page.
+  final VoidCallback onBlogs;
+
+  @override
+  Widget build(BuildContext context) {
+    final small = Look.of(context).type.small;
+    return Padding(
+      padding: const EdgeInsets.only(top: 32),
+      child: Wrap(
+        children: [
+          Text("That's all for today. Every post is on ", style: small),
+          TextLink('Blogs', onTap: onBlogs),
+        ],
+      ),
+    );
+  }
 }
 
 /// Home with nothing unread from as far back as it looks ([reach], a

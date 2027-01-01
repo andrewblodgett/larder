@@ -58,7 +58,7 @@ class AppState extends ChangeNotifier {
        desktop = desktop ?? DesktopThemeWatcher.fixed(DesktopTheme.unknown) {
     library
       ..checkEvery = settings.checkEvery
-      ..homeReach = settings.lists.homeReach;
+      ..lists = settings.lists;
     subscribeFocus.addListener(_subscribeFocusChanged);
   }
 
@@ -86,7 +86,7 @@ class AppState extends ChangeNotifier {
     _settings = settings;
     library
       ..checkEvery = settings.checkEvery
-      ..homeReach = settings.lists.homeReach;
+      ..lists = settings.lists;
     if (!settings.behaviour.fadeTopBar) _chromeHidden = false;
     notifyListeners();
     try {
@@ -326,10 +326,10 @@ class AppState extends ChangeNotifier {
   /// Coming back to the window after using another: to Home, if it shows.
   void windowReturned() => _arrived();
 
-  /// Coming back to a page: Home may take its order again, if it is old.
+  /// Coming back to a page: Home may be due a new day's list.
   void _arrived() {
     if (_page == LarderPage.home && _blogPage == null && _reading == null) {
-      library.retakeHomeOrderIfOld();
+      library.startDayIfNew();
     }
   }
 

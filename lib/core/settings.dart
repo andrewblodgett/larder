@@ -73,6 +73,9 @@ class Settings {
 /// How many of each blog's newest posts Blogs shows.
 const postsPerBlogChoices = [1, 2, 3, 5, 8];
 
+/// How many posts Home has each day.
+const homeLengthChoices = [8, 12, 20, 150];
+
 /// How far back Home looks for unread posts, in days.
 const homeReachChoices = [14, 30, 60, 180];
 
@@ -82,6 +85,7 @@ class Lists {
     this.postsPerBlog = 3,
     this.readOnBlogs = true,
     this.paywalled = true,
+    this.homeLength = 12,
     this.homeReachDays = 60,
   });
 
@@ -96,6 +100,7 @@ class Lists {
       ),
       readOnBlogs: fields.pick('readOnBlogs', defaults.readOnBlogs),
       paywalled: fields.pick('paywalled', defaults.paywalled),
+      homeLength: fields.pick('homeLength', defaults.homeLength, homeLengthChoices.contains),
       homeReachDays: fields.pick(
         'homeReachDays',
         defaults.homeReachDays,
@@ -108,16 +113,23 @@ class Lists {
     'postsPerBlog': postsPerBlog,
     'readOnBlogs': readOnBlogs,
     'paywalled': paywalled,
+    'homeLength': homeLength,
     'homeReachDays': homeReachDays,
   };
 
-  Lists copyWith({int? postsPerBlog, bool? readOnBlogs, bool? paywalled, int? homeReachDays}) =>
-      Lists(
-        postsPerBlog: postsPerBlog ?? this.postsPerBlog,
-        readOnBlogs: readOnBlogs ?? this.readOnBlogs,
-        paywalled: paywalled ?? this.paywalled,
-        homeReachDays: homeReachDays ?? this.homeReachDays,
-      );
+  Lists copyWith({
+    int? postsPerBlog,
+    bool? readOnBlogs,
+    bool? paywalled,
+    int? homeLength,
+    int? homeReachDays,
+  }) => Lists(
+    postsPerBlog: postsPerBlog ?? this.postsPerBlog,
+    readOnBlogs: readOnBlogs ?? this.readOnBlogs,
+    paywalled: paywalled ?? this.paywalled,
+    homeLength: homeLength ?? this.homeLength,
+    homeReachDays: homeReachDays ?? this.homeReachDays,
+  );
 
   /// How many of each blog's newest posts Blogs shows.
   final int postsPerBlog;
@@ -127,6 +139,9 @@ class Lists {
 
   /// Whether lists show posts behind a paywall.
   final bool paywalled;
+
+  /// How many posts Home has each day.
+  final int homeLength;
 
   /// How far back Home looks for unread posts.
   final int homeReachDays;

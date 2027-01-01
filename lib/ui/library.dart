@@ -58,9 +58,6 @@ bool _looksLikeHtml(FetchResult page) {
 /// The shortest search worth embedding: one or two letters mean nothing yet.
 const meaningSearchFrom = 3;
 
-/// How old Home's order may get before coming back to Home retakes it.
-const homeOrderLasts = Duration(hours: 1);
-
 /// Counts each post's content on another isolate. A top-level function, so the
 /// closure sent there holds only the posts. A post the converter cannot read
 /// counts as plain prose, so it is not tried again every time.
@@ -105,23 +102,35 @@ Future<List<int>> _drawHomeInBackground(
   Map<int, Duration> ages,
   Map<int, PostHistory> histories,
   Map<int, Level> levels,
-  int seed,
-  DateTime now,
-) => Isolate.run(
-  () => arrangeHome(
-    ranking.homeCandidates(posts, ages, histories, math.Random(seed), now: now),
-    levels,
-  ),
-);
+  DateTime now, {
+  required int length,
+}) => Isolate.run(() {
+  // The same draw all day, so taking the order again moves only what changed.
+  final random = math.Random(homeDay(now).millisecondsSinceEpoch);
+  final candidates = ranking.homeCandidates(posts, ages, histories, random, now: now);
+  return arrangeHome(candidates, levels, length: length);
+});
 
 class Library extends ChangeNotifier {
-  Library(this.store, {Fetcher? fetcher, this.modelFolder})
-    : fetcher = fetcher ?? Fetcher(),
-      _readTime = switch (store.adoptedFit(readTimeFit)) {
-        final String json => ReadTimeModel.fromJson(json),
-        null => ReadTimeModel.prior(),
-      } {
-    _takeHomeOrder();
+  Library(
+    this.store, {
+    Fetcher? fetcher,
+    this.modelFolder,
+    this._lists = const Lists(),
+    this.clock = DateTime.now,
+  }) : fetcher = fetcher ?? Fetcher(),
+       _readTime = switch (store.adoptedFit(readTimeFit)) {
+         final String json => ReadTimeModel.fromJson(json),
+         null => ReadTimeModel.prior(),
+       } {
+    final drawnAt = store.homeDrawnAt();
+    if (drawnAt != null && homeDay(drawnAt) == homeDay(clock())) {
+      _hasTodaysList = true;
+      _homeTakenAt = drawnAt;
+      _homeIds = store.homeOrder();
+    } else {
+      _takeHomeOrder();
+    }
     _reload();
   }
 
@@ -133,6 +142,9 @@ class Library extends ChangeNotifier {
 
   /// Where the embedding model is, if this build has one.
   final String? modelFolder;
+
+  /// Tells the time (tests move it on a day).
+  final DateTime Function() clock;
   late final _refresher = Refresher(store, fetcher);
   Timer? _timer;
 
@@ -151,24 +163,25 @@ class Library extends ChangeNotifier {
   int get homeOrderNumber => _homeOrderNumber;
   int _homeOrderNumber = 0;
 
-  /// Whether you have done anything on Home since Larder started. Until you
-  /// do, the order can change once Larder has caught up; after that it would
-  /// change under your hands, so it waits (see [newPostsWaiting]).
+  /// Whether Home has the day's list. Until the blogs have been checked that
+  /// day, what it would show of the posts it knows stands in for it.
+  bool _hasTodaysList = false;
+
+  /// Whether you have done anything on Home since Larder started, or since
+  /// the day did. Until you do, the order can change once Larder has caught
+  /// up; after that it would change under your hands, so it waits (see
+  /// [newPostsWaiting]).
   bool homeInUse = false;
 
   /// The order Home would have if it were not in use, or null if it has it.
   List<int>? _nextHomeIds;
 
-  /// Whether posts that came since Larder started wait to be shown on Home
+  /// Whether the day's list waits to be shown on Home, with posts not there yet
   /// ([showNewPosts]).
   bool get newPostsWaiting => _nextHomeIds?.any((id) => !_homeIds.contains(id)) ?? false;
 
-  /// What the ranker's draw for this visit to Home starts from, so taking the
-  /// order again within the visit moves only what has changed.
-  int _homeSeed = 0;
-
   /// When Home's order was last taken.
-  DateTime _homeTakenAt = DateTime.now();
+  late DateTime _homeTakenAt;
 
   /// Each blog's newest few posts, by blog id.
   Map<int, List<Post>> get latest => _latest;
@@ -207,23 +220,23 @@ class Library extends ChangeNotifier {
   ReadTimeModel get readTime => _readTime;
   ReadTimeModel _readTime;
 
-  /// Whether the check of every blog that starts with the app has finished.
-  bool _checkedAtStart = false;
-
-  /// The read time and ranker fits that start with the app.
-  Future<void>? _firstFit;
+  /// The read time and ranker fits that start with the app, or with the day.
+  Future<void>? _catchUpFit;
 
   bool get refreshing => _refreshing;
   bool _refreshing = false;
 
-  /// How far back Home looks for unread posts (a setting). Changing it
-  /// takes Home's order again.
-  Duration get homeReach => _homeReach;
-  Duration _homeReach = const Lists().homeReach;
-  set homeReach(Duration reach) {
-    if (reach == _homeReach) return;
-    _homeReach = reach;
-    _takeHomeOrder(newVisit: false);
+  /// What the lists show (a setting). Changing what Home has takes its order
+  /// again.
+  Lists _lists;
+  set lists(Lists lists) {
+    final changesHome =
+        lists.homeLength != _lists.homeLength ||
+        lists.homeReach != _lists.homeReach ||
+        lists.paywalled != _lists.paywalled;
+    _lists = lists;
+    if (!changesHome) return;
+    _takeHomeOrder();
     _reload();
   }
 
@@ -244,11 +257,17 @@ class Library extends ChangeNotifier {
   void startRefreshing() {
     unawaited(countUncounted());
     unawaited(embedUnembedded());
-    _firstFit = refitReadTime()
-        .then((_) => refitRanking())
-        .catchError((Object error) => debugPrint('fitting at start failed: $error'));
-    unawaited(refresh());
+    _catchUp();
     _timer ??= Timer.periodic(_checkEvery, (_) => refresh());
+  }
+
+  /// Fits the models to what you have read and checks the blogs, after which
+  /// Home takes the day's list.
+  void _catchUp() {
+    _catchUpFit = refitReadTime()
+        .then((_) => refitRanking())
+        .catchError((Object error) => debugPrint('fitting to catch up failed: $error'));
+    unawaited(refresh());
   }
 
   /// Checks the blogs. When you [asked] for it, that takes in those being left
@@ -258,33 +277,32 @@ class Library extends ChangeNotifier {
     if (_refreshing) return;
     _refreshing = true;
     notifyListeners();
+    final RefreshSummary summary;
     try {
       // Many blogs answer within moments of each other: the lists are read
       // again at most a few times a second, not once for every blog.
-      await _refresher.refreshAll(evenBackingOff: asked, onProgress: _reloadSoon);
+      summary = await _refresher.refreshAll(evenBackingOff: asked, onProgress: _reloadSoon);
     } finally {
       _refreshing = false;
     }
     if (_disposed) return;
-    await _takeInWhatIsNew();
+    await _takeInWhatIsNew(offline: summary.offline);
     _reload();
     unawaited(embedUnembedded());
     unawaited(fetchArticles());
   }
 
-  /// Takes Home's order again if this check of the blogs was the one that
-  /// starts with the app, which catches up on what was posted while it was
-  /// closed, or if you asked for it.
-  Future<void> _takeInWhatIsNew() async {
-    if (!_checkedAtStart) {
-      _checkedAtStart = true;
-      // With the ranker's first fit, if it is not done yet.
-      await _firstFit;
-      if (_disposed) return;
-      // Still the same visit to Home: rows seen stay seen.
-      if (!_showWhenChecked) _takeHomeOrder(newVisit: false, waitIfInUse: true);
-    }
-    if (_showWhenChecked) _takeHomeOrder(newVisit: false);
+  /// Takes Home's order again after a check of the blogs, if that was the
+  /// day's first or you asked for it. If it found the computer [offline], the
+  /// day's list waits for the next check, as it would have nothing new.
+  Future<void> _takeInWhatIsNew({required bool offline}) async {
+    final isDaysFirst = !_hasTodaysList && !offline;
+    if (!isDaysFirst && !_showWhenChecked) return;
+    // With the ranker as just fitted, if that is not done yet.
+    await _catchUpFit;
+    if (_disposed) return;
+    if (isDaysFirst) _hasTodaysList = true;
+    _takeHomeOrder(waitIfInUse: !_showWhenChecked);
     _showWhenChecked = false;
   }
 
@@ -302,7 +320,7 @@ class Library extends ChangeNotifier {
     var found = false;
     try {
       while (!_disposed) {
-        final since = DateTime.now().subtract(articlesFrom);
+        final since = clock().subtract(articlesFrom);
         final batch = store.unlookedPosts(since: since, limit: articlesAtOnce);
         if (batch.isEmpty) break;
         final results = await Future.wait([for (final post in batch) _lookAtPage(post)]);
@@ -570,17 +588,18 @@ class Library extends ChangeNotifier {
   Future<void>? _rankingFit;
   bool _fitAgain = false;
 
-  /// When the ranker was last fitted.
-  DateTime? _rankedAt;
+  /// Whether the ranker has been fitted since Larder started, even if it had
+  /// too little to go on.
+  bool _triedRanking = false;
 
   Future<void> _fitRanking() async {
     final model = (await _startWorkers())?.modelName;
     if (_disposed) return;
-    final now = DateTime.now();
+    final now = clock();
     final candidates = [
       for (final posts in store.latestPosts().values)
         for (final post in posts) post.id,
-      ...store.unreadSince(now.subtract(_homeReach)),
+      ...store.unreadSince(now.subtract(_lists.homeReach)),
     ];
     try {
       final ranking = await _rankInBackground(
@@ -592,16 +611,14 @@ class Library extends ChangeNotifier {
       );
       if (_disposed) return;
       final first = _ranking == null;
-      _rankedAt = now;
+      _triedRanking = true;
       _ranking = ranking;
       if (ranking != null) {
         store.saveFit(rankerFit, ranking.ranker.describe(), heldOut: jsonEncode(ranking.report));
-        // Home leaves newest-first order with the first fit. An order drawn
-        // the last time Larder ran stays until the blogs are checked, so that
-        // it changes once and not twice.
-        if (first && store.homeOrder().isEmpty) {
-          _takeHomeOrder(newVisit: false, waitIfInUse: true);
-        }
+        // Home leaves newest-first order with the first fit, unless it has
+        // the day's list. An order drawn the last time Larder ran stays until
+        // the blogs are checked, so that it changes once and not twice.
+        if (first && store.homeOrder().isEmpty) _takeHomeOrder(waitIfInUse: true);
       }
       notifyListeners();
     } catch (error, stack) {
@@ -611,33 +628,31 @@ class Library extends ChangeNotifier {
     }
   }
 
-  /// Takes Home's order again if it is old. Called when you come back to
-  /// Home, never while you are looking at it.
-  void retakeHomeOrderIfOld() {
-    if (DateTime.now().difference(_homeTakenAt) <= homeOrderLasts) return;
+  /// Starts the day on Home, if its list is from an earlier one, as if Larder
+  /// had just started. Called when you come back to Home, never while you are
+  /// looking at it.
+  void startDayIfNew() {
+    if (homeDay(_homeTakenAt) == homeDay(clock())) return;
+    _hasTodaysList = false;
+    homeInUse = false;
+    _seenToday.clear();
     _takeHomeOrder();
     _reload();
-    // For the next time: the fit takes a few seconds, and Home is not
-    // reordered while you look at it.
-    final rankedAt = _rankedAt;
-    if (rankedAt == null || DateTime.now().difference(rankedAt) > homeOrderLasts) {
-      unawaited(refitRanking());
-    }
+    _catchUp();
   }
 
-  /// Takes Home's order: unread posts of the last [homeReach] by the
-  /// ranker's draw (see Ranking.homeCandidates), or without a ranker as
-  /// [_orderWithoutRanker] has it. With the ranker it is drawn on another
-  /// isolate and arrives a moment later. With [waitIfInUse], Home keeps the
-  /// order it has while you are using it.
-  void _takeHomeOrder({bool newVisit = true, bool waitIfInUse = false}) {
-    final now = DateTime.now();
+  /// Takes Home's order: the best of the unread posts it may have (see
+  /// [_lists]), by the ranker's draw (see Ranking.homeCandidates), or without a
+  /// ranker as [_orderWithoutRanker] has it. With the ranker it is drawn on
+  /// another isolate and arrives a moment later. With [waitIfInUse], Home keeps
+  /// the order it has while you are using it.
+  void _takeHomeOrder({bool waitIfInUse = false}) {
+    final now = clock();
     _homeTakenAt = now;
-    if (newVisit) {
-      _seenInThisOrder.clear();
-      _homeSeed = now.millisecondsSinceEpoch;
-    }
-    final posts = store.postsWithIds(store.unreadSince(now.subtract(_homeReach)));
+    final posts = [
+      for (final post in store.postsWithIds(store.unreadSince(now.subtract(_lists.homeReach))))
+        if (_lists.paywalled || !post.paywalled) post,
+    ];
     final levels = {for (final blog in store.blogs()) blog.id: blog.level};
     final ranking = _ranking;
     if (ranking == null) {
@@ -652,7 +667,7 @@ class Library extends ChangeNotifier {
   /// Home opens as you left it.
   List<int> _orderWithoutRanker(List<Post> posts, Map<int, Level> levels) {
     final places = {
-      if (_rankedAt == null)
+      if (!_triedRanking)
         for (final (place, id) in store.homeOrder().indexed) id: place,
     };
     final placed = [
@@ -663,18 +678,25 @@ class Library extends ChangeNotifier {
       for (final post in posts)
         if (!places.containsKey(post.id)) post,
     ]..sort((a, b) => b.published.compareTo(a.published));
-    return arrangeHome([
-      for (final (place, post) in [...placed, ...others].indexed)
-        HomeCandidate(
-          id: post.id,
-          blogId: post.blogId,
-          claim: -place.toDouble(),
-          passesQuietBar: places.containsKey(post.id),
-        ),
-    ], levels);
+    return arrangeHome(
+      [
+        for (final (place, post) in [...placed, ...others].indexed)
+          HomeCandidate(
+            id: post.id,
+            blogId: post.blogId,
+            claim: -place.toDouble(),
+            passesQuietBar: places.containsKey(post.id),
+          ),
+      ],
+      levels,
+      length: _lists.homeLength,
+    );
   }
 
+  /// Gives Home the order [ids], and keeps it if it is the day's list, for
+  /// when Larder next starts.
   void _showOrder(List<int> ids, {required bool waitIfInUse}) {
+    if (_hasTodaysList) store.saveHomeOrder(ids, at: _homeTakenAt);
     if (waitIfInUse && homeInUse) {
       _nextHomeIds = ids;
       return;
@@ -709,12 +731,11 @@ class Library extends ChangeNotifier {
       ages,
       histories,
       levels,
-      _homeSeed,
       now,
+      length: _lists.homeLength,
     );
     // A newer take may have finished first.
     if (_disposed || _homeTakenAt != now) return;
-    store.saveHomeOrder(ids);
     _showOrder(ids, waitIfInUse: waitIfInUse);
     _reload();
   }
@@ -766,21 +787,20 @@ class Library extends ChangeNotifier {
   void setLevel(int blogId, Level level) {
     store.setLevel(blogId, level);
     // Home takes it in at once: you are on another page as you set it.
-    _takeHomeOrder(newVisit: false);
+    _takeHomeOrder();
     _reload();
   }
 
   /// Records that [post]'s row was seen on Home, in [place] (0 at the top).
-  /// Once per post for each visit (the app opening, or coming back to Home
-  /// after its order was retaken): a post seen again in the same visit adds
-  /// nothing new about how its place draws the eye. Nor does a post you have
-  /// read already, dimmed in its old place.
+  /// Once a day for each post, or each time Larder starts: a post seen again
+  /// in the same list adds nothing new about how its place draws the eye. Nor
+  /// does a post you have read already, dimmed in its old place.
   void markSeen(Post post, int place) {
-    if (_disposed || post.read || !_seenInThisOrder.add(post.id)) return;
+    if (_disposed || post.read || !_seenToday.add(post.id)) return;
     store.recordImpression(post.id, place);
   }
 
-  final _seenInThisOrder = <int>{};
+  final _seenToday = <int>{};
 
   /// Called as the reader closes, its last depth and time saved: Continue
   /// may have gained or lost the post. After the frame, since the reader
@@ -811,7 +831,7 @@ class Library extends ChangeNotifier {
     if (_disposed) return found.feed.title;
     store.addBlog(found.feedUrl, found.feed, etag: found.etag, lastModified: found.lastModified);
     // You just asked for its posts: Home takes them in at once.
-    _takeHomeOrder(newVisit: false);
+    _takeHomeOrder();
     _reload();
     unawaited(countUncounted());
     unawaited(embedUnembedded());
@@ -877,7 +897,7 @@ class Library extends ChangeNotifier {
     final outcome = ImportOutcome(added: added, already: already, failed: failed);
     if (_disposed) return outcome;
     importing.value = null;
-    _takeHomeOrder(newVisit: false);
+    _takeHomeOrder();
     _reload();
     unawaited(countUncounted());
     unawaited(embedUnembedded());
@@ -899,7 +919,7 @@ class Library extends ChangeNotifier {
   /// Backs the library up to [folder]/larder-YYYY-MM-DD.db (today's copy
   /// replacing any earlier one from today), returning the copy's path.
   String backUp(String folder) {
-    final today = DateTime.now().toIso8601String().substring(0, 10);
+    final today = clock().toIso8601String().substring(0, 10);
     Directory(folder).createSync(recursive: true);
     final path = '$folder/larder-$today.db';
     store.backUpTo(path);
@@ -976,7 +996,7 @@ class Library extends ChangeNotifier {
     _reloadTimer = null;
     _blogs = store.blogs();
     _latest = store.latestPosts(perBlog: postsPerBlogChoices.last);
-    final now = DateTime.now();
+    final now = clock();
     _home = store.postsWithIds(_homeIds);
     _started = store.startedPosts(since: now.subtract(continueLasts), through: readTimeThrough);
     _saved = store.savedPosts();

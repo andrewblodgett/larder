@@ -9,9 +9,10 @@
 /// posts in a row come from one blog, so one prolific blog cannot fill the
 /// screen.
 ///
-/// The order is taken at a moment and then held (PLAN.md §1, guard 2): a post
-/// that arrives while you are looking at Home does not push the rest down
-/// under the pointer. It shows the next time the order is taken.
+/// Home is one short list a day (Lists.homeLength), so that you can finish it:
+/// nothing takes the place of a post you read until the next day ([homeDay]),
+/// unless you ask. Nor does a post that arrives while you are looking at Home
+/// push the rest down under the pointer (PLAN.md §1, guard 2).
 library;
 
 import 'store.dart';
@@ -19,8 +20,16 @@ import 'store.dart';
 /// At most this many posts in a row from one blog.
 const homeRun = 2;
 
-/// At most this many posts on Home.
-const homeLength = 150;
+/// The hour a new day starts on Home: late enough that reading past midnight
+/// does not bring a new list.
+const homeDayStartsAt = 4;
+
+/// The day whose list Home has at [time].
+DateTime homeDay(DateTime time) {
+  final local = time.toLocal();
+  final yesterday = local.hour < homeDayStartsAt ? 1 : 0;
+  return DateTime(local.year, local.month, local.day - yesterday);
+}
 
 /// What Home needs to know to place a post.
 class HomeCandidate {
@@ -41,28 +50,37 @@ class HomeCandidate {
   final bool passesQuietBar;
 }
 
-/// The ids of [candidates] in Home's order, given each blog's level by id.
-List<int> arrangeHome(List<HomeCandidate> candidates, Map<int, Level> levels) {
+/// The ids of Home's posts in order, at most [length] of [candidates], given
+/// each blog's level by id. Pinned blogs get the first places, but no more than
+/// half of them while other blogs have posts to fill the rest.
+List<int> arrangeHome(
+  List<HomeCandidate> candidates,
+  Map<int, Level> levels, {
+  required int length,
+}) {
   final shown = [
     for (final post in candidates)
       if (levels[post.blogId] != Level.quiet || post.passesQuietBar) post,
   ];
-  bool pinned(HomeCandidate post) => levels[post.blogId] == Level.pinned;
   shown.sort((a, b) {
-    if (pinned(a) != pinned(b)) return pinned(a) ? -1 : 1;
     final byClaim = b.claim.compareTo(a.claim);
     return byClaim != 0 ? byClaim : b.id.compareTo(a.id);
   });
-  return [for (final post in _spread(shown)) post.id];
+  bool isPinned(HomeCandidate post) => levels[post.blogId] == Level.pinned;
+  final pinned = shown.where(isPinned).toList();
+  final others = shown.where((post) => !isPinned(post));
+  final pinnedPlaces = length ~/ 2;
+  final inTurn = [...pinned.take(pinnedPlaces), ...others, ...pinned.skip(pinnedPlaces)];
+  return [for (final post in _spread(inTurn, length)) post.id];
 }
 
-/// The first [homeLength] of [posts], best first, with no more than [homeRun] in a row from one blog:
-/// where the next best would make the run too long, the best post from
-/// another blog goes first (even between a Pinned blog's posts).
-List<HomeCandidate> _spread(List<HomeCandidate> posts) {
+/// The first [length] of [posts], in turn, with no more than [homeRun] in a
+/// row from one blog: where the next would make the run too long, the next
+/// post from another blog goes first (even between a Pinned blog's posts).
+List<HomeCandidate> _spread(List<HomeCandidate> posts, int length) {
   final waiting = [...posts];
   final placed = <HomeCandidate>[];
-  while (waiting.isNotEmpty && placed.length < homeLength) {
+  while (waiting.isNotEmpty && placed.length < length) {
     final runBlog = _runBlog(placed);
     final next = runBlog == null ? 0 : waiting.indexWhere((post) => post.blogId != runBlog);
     placed.add(waiting.removeAt(next < 0 ? 0 : next));

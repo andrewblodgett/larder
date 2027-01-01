@@ -12,6 +12,7 @@ import 'package:larder/core/store.dart';
 import 'package:larder/platform/picture_cache.dart';
 import 'package:larder/ui/app.dart';
 import 'package:larder/ui/app_state.dart';
+import 'package:larder/ui/home_page.dart';
 import 'package:larder/ui/library.dart';
 import 'package:larder/ui/tab_strip.dart';
 
@@ -210,6 +211,16 @@ void main() {
       await tester.pump();
       expect(find.text('Late post'), findsOneWidget);
       expect(find.text('Show new posts'), findsNothing);
+      await close(tester);
+    });
+
+    testWidgets('Home says where it ends, and the way to every other post', (tester) async {
+      await show(tester);
+      await tester.pumpAndSettle();
+      expect(find.textContaining("That's all for today"), findsOneWidget);
+      await tester.tap(find.descendant(of: find.byType(HomePage), matching: find.text('Blogs')));
+      await tester.pump();
+      expect(app.page, LarderPage.blogs);
       await close(tester);
     });
 
