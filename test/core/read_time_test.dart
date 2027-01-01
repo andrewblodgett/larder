@@ -105,6 +105,21 @@ void main() {
     );
   });
 
+  test('skimming many of the posts you finish leaves the estimates alone', () {
+    for (final wpm in [180.0, 238.0, 400.0]) {
+      final readings = simulate(wpm: wpm);
+      final withSkims = [
+        for (final (i, r) in readings.indexed)
+          // Every third one, three and a half times as fast.
+          i % 3 == 0 ? reading(r.words, r.activeTime.inMilliseconds / 60000 / 3.5) : r,
+      ];
+      Duration estimate(List<ReadingRecord> records) =>
+          ReadTimeModel.fit(records).estimate(words: 2000, counts: ContentCounts.none, blogId: 1);
+      final skimmed = estimate(withSkims).inSeconds / estimate(readings).inSeconds;
+      expect(skimmed, closeTo(1, 0.08), reason: '$wpm words a minute');
+    }
+  });
+
   test('rows show whole minutes, at least one', () {
     final model = ReadTimeModel.prior();
     Post post(int words) => Post(

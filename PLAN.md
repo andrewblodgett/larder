@@ -307,8 +307,11 @@ log t = log(words) − log v_you + b_blog + βᵀψ + ε
 - ψ holds log(1 + count) of pictures, tables, equations and code blocks, plus a few
   PCA components of the body embedding (some topics are slower to read).
 - Bayesian ridge, hyperparameters by the same evidence maximization as §5.
-- Sessions with t below 0.2× or above 5× the current estimate are treated as
-  outliers (skim-and-bail or tab-left-open) and dropped.
+- Posts with t below 0.5× the estimate (skimmed) or above 5× (left open) are
+  dropped. The fit starts from the average reader, not the model in use, and is
+  repeated until the posts kept stop changing. (The lower limit was 0.2×, near
+  1,200 wpm: skimming a third of the posts you finished made every estimate about
+  a third too short.)
 
 **Display.** The posterior median, rounded to whole minutes, at least "1 min".
 The ranker's dwell signal uses the same estimate, so the two improve together.

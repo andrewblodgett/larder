@@ -41,9 +41,13 @@ const readTimeThrough = 0.9;
 /// large share of their time).
 const _minimumWords = 50;
 
-/// Readings far from the current estimate are skims or a post left open,
-/// not reading times.
-const _outlierBelow = 0.2, _outlierAbove = 5.0;
+/// Getting through a post in less than this share of its estimate, more than
+/// twice as fast as you usually read, is skimming. Learning from skims would
+/// make every estimate too short.
+const _skimmedBelow = 0.5;
+
+/// Taking more than this many times a post's estimate is leaving it open.
+const _leftOpenAbove = 5.0;
 
 class ReadTimeModel {
   const ReadTimeModel._({
@@ -107,7 +111,7 @@ class ReadTimeModel {
     for (final record in records)
       if (record.depth >= readTimeThrough && record.words >= _minimumWords)
         if (_ratio(record, current) case final ratio
-            when ratio >= _outlierBelow && ratio <= _outlierAbove)
+            when ratio >= _skimmedBelow && ratio <= _leftOpenAbove)
           record,
   ];
 
@@ -120,11 +124,12 @@ class ReadTimeModel {
     return record.activeTime.inMilliseconds / math.max(1, expected.inMilliseconds);
   }
 
-  /// Fits the model to your readings. Which readings are outliers is judged
-  /// first against [current] (the model in use), then against each new fit
-  /// in turn, until the readings used stop changing.
-  static ReadTimeModel fit(List<ReadingRecord> records, {ReadTimeModel? current}) {
-    var model = current ?? ReadTimeModel.prior();
+  /// Fits the model to your readings. Which of them are skims or posts left
+  /// open is judged first against the average reader, then against each new
+  /// fit in turn, until the readings used stop changing. Not against the model
+  /// in use: one that learned from skims would take them for your usual speed.
+  static ReadTimeModel fit(List<ReadingRecord> records) {
+    var model = ReadTimeModel.prior();
     var used = <ReadingRecord>{};
     for (var round = 0; round < 5; round++) {
       final data = usable(records, model);

@@ -76,8 +76,8 @@ Future<Map<int, ContentCounts>> _countInBackground(List<({int id, String html, U
 
 /// Fits the read time model on another isolate (it takes up to half a second
 /// with years of reading). Top-level, so the closure holds only the data.
-Future<ReadTimeModel> _fitInBackground(List<ReadingRecord> records, ReadTimeModel current) =>
-    Isolate.run(() => ReadTimeModel.fit(records, current: current));
+Future<ReadTimeModel> _fitInBackground(List<ReadingRecord> records) =>
+    Isolate.run(() => ReadTimeModel.fit(records));
 
 /// Fits the ranker on another isolate: seconds of arithmetic with years of
 /// reading. Top-level, so the closure holds only the data.
@@ -528,7 +528,7 @@ class Library extends ChangeNotifier {
     if (readThrough == _readThroughAtFit) return;
     _fitting = true;
     try {
-      final model = await _fitInBackground(records, _readTime);
+      final model = await _fitInBackground(records);
       if (_disposed) return;
       _readTime = model;
       _readThroughAtFit = readThrough;
