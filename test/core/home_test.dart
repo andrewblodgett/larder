@@ -2,8 +2,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:larder/core/home.dart';
 import 'package:larder/core/store.dart';
 
-HomeCandidate post(int id, int blog, double claim, {bool sure = false}) =>
-    HomeCandidate(id: id, blogId: blog, claim: claim, passesQuietBar: sure);
+HomeCandidate post(int id, int blog, double claim, {double? drawn, bool sure = false}) =>
+    HomeCandidate(id: id, blogId: blog, claim: claim, drawnClaim: drawn, passesQuietBar: sure);
 
 /// A Home with room for everything, unless given a [length].
 List<int> arrange(List<HomeCandidate> posts, Map<int, Level> levels, {int length = 100}) =>
@@ -53,6 +53,16 @@ void main() {
     final short = arrange([...pinned, ...others.take(2)], levels, length: 8);
     expect(short, hasLength(8));
     expect(pinnedOf(short), hasLength(6));
+  });
+
+  test('luck fills only the last places, with one post from each new blog', () {
+    final read = [for (var i = 0; i < 20; i++) post(i, i % 5, 0.9 - i * 0.01, drawn: 0.5)];
+    // A news feed you never open, with a lucky draw for all of it.
+    final news = [for (var i = 100; i < 150; i++) post(i, 50, 0.05, drawn: 2 + i / 1000)];
+    final other = [post(200, 60, 0.04, drawn: 1), post(201, 61, 0.03, drawn: 0.1)];
+    final order = arrange([...read, ...news, ...other], const {}, length: 12);
+    expect(order.take(10), [for (var i = 0; i < 10; i++) i]);
+    expect(order.skip(10), [149, 200]);
   });
 
   test("Home's day runs from four in the morning", () {

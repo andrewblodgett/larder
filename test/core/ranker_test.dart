@@ -160,11 +160,12 @@ void main() {
       expect(Ranker.fit(values, world.posts, now: _now), isNull);
     });
 
-    test('learns blogs, topics and series, and keeps content when it helps', () {
+    test('learns blogs, topics and series', () {
       final world = World();
       final values = world.judge(400);
       final fitted = Ranker.fit(values, world.posts, now: _now)!;
-      expect(fitted.ranker.semantic, isTrue, reason: '${fitted.report}');
+      expect(fitted.ranker.semantic, isTrue);
+      expect(fitted.report['heldOutScore'], isNotNull);
       final fresh = [for (var i = 0; i < 200; i++) world.add(daysAgo: 0)];
       final predicted = [for (final p in fresh) fitted.ranker.predict(p).mean];
       final truth = [for (final p in fresh) world.truth[p.id]!];

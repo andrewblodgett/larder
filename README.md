@@ -88,10 +88,10 @@ reading to the end, and a half-read post waits a day in case you come back.
 
 From that, and from what each post is about, Larder learns what you like. There
 is nothing to tune: how much your reading counts next to your ratings, and how
-much what a post is about matters, are worked out from your own data, and a new
-fit is checked on the last two weeks' posts before it is used. Once it has about
-fifty posts to go on, it orders Home, drawn a little differently each time so
-posts it is unsure of get a turn. A blog's page shows the stars it expects for
+much what a post is about matters, are worked out from your own data. Once it has
+about fifty posts to go on, it orders Home by what it expects you to think of each
+post. One place in six, at the end, goes to a blog not on the list that it is
+unsure of, so that it can learn. A blog's page shows the stars it expects for
 each unread post, and why ("≈ 2½★ · like “Links for October”, which you
 didn't open").
 

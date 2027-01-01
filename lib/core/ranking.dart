@@ -144,13 +144,12 @@ class Ranking {
     return best;
   }
 
-  /// Home's candidates: each of [posts] (unread) with its claim under one
-  /// draw from the posterior, so posts the ranker is unsure of get their
-  /// turn rather than the same ones leading every time (Thompson sampling),
-  /// faded by its age in [ages] and by the days you passed it over, as its
-  /// entry in [histories] tells (none for a post never shown). A post can
-  /// come through from a Quiet blog if its expected value, not the draw,
-  /// reaches [quietBar].
+  /// Home's candidates: each of [posts] (unread) with its claim, its expected
+  /// value faded by its age in [ages] and by the days you passed it over, as
+  /// its entry in [histories] tells (none for a post never shown). Its drawn
+  /// claim is the same under one draw from the posterior, so that posts the
+  /// ranker is unsure of get tried (Thompson sampling). A post can come
+  /// through from a Quiet blog if its expected value reaches [quietBar].
   List<HomeCandidate> homeCandidates(
     List<PostFacts> posts,
     Map<int, Duration> ages,
@@ -164,19 +163,19 @@ class Ranking {
       final history? => daysPassedOver(history, examination, now),
       null => 0,
     };
-    return [
-      for (final post in posts)
-        HomeCandidate(
-          id: post.id,
-          blogId: post.blogId,
-          claim: _claim(
-            ranker.scoreWith(weights, post),
-            ages[post.id] ?? Duration.zero,
-            passedOver(post.id),
-            homeTau,
-          ),
-          passesQuietBar: predict(post).mean >= bar,
-        ),
-    ];
+    HomeCandidate candidate(PostFacts post) {
+      final expected = predict(post).mean;
+      double claimOf(double value) =>
+          _claim(value, ages[post.id] ?? Duration.zero, passedOver(post.id), homeTau);
+      return HomeCandidate(
+        id: post.id,
+        blogId: post.blogId,
+        claim: claimOf(expected),
+        drawnClaim: claimOf(ranker.scoreWith(weights, post)),
+        passesQuietBar: expected >= bar,
+      );
+    }
+
+    return posts.map(candidate).toList();
   }
 }

@@ -82,22 +82,9 @@ void main() {
     HomeCandidate candidate(int blog, {Duration age = Duration.zero}) {
       final post = fresh.firstWhere((p) => p.blogId == blog);
       // The mean of many draws: one draw is noisy by design.
-      final claims = [
-        for (var seed = 0; seed < 200; seed++)
-          ranking
-              .homeCandidates([post], {post.id: age}, const {}, math.Random(seed), now: _now)
-              .single
-              .claim,
-      ];
-      return HomeCandidate(
-        id: post.id,
-        blogId: blog,
-        claim: claims.reduce((a, b) => a + b) / claims.length,
-        passesQuietBar: ranking
-            .homeCandidates([post], {post.id: age}, const {}, math.Random(0), now: _now)
-            .single
-            .passesQuietBar,
-      );
+      return ranking
+          .homeCandidates([post], {post.id: age}, const {}, math.Random(0), now: _now)
+          .single;
     }
 
     expect(candidate(0).claim, greaterThan(candidate(1).claim));
@@ -106,6 +93,16 @@ void main() {
     // Only blog 0's post is good enough to come through from a Quiet blog.
     expect(candidate(0).passesQuietBar, isTrue);
     expect(candidate(2).passesQuietBar, isFalse);
+  });
+
+  test('Home: luck moves the drawn claim of a post, never its claim', () {
+    final post = world.fresh.first;
+    final draws = [
+      for (var seed = 0; seed < 20; seed++)
+        ranking.homeCandidates([post], const {}, const {}, math.Random(seed), now: _now).single,
+    ];
+    expect({for (final draw in draws) draw.claim}, {ranking.predict(post).mean});
+    expect({for (final draw in draws) draw.drawnClaim}, hasLength(greaterThan(1)));
   });
 
   test('Home: a post loses some of its claim each day you pass it over', () {

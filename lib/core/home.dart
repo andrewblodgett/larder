@@ -9,6 +9,9 @@
 /// posts in a row come from one blog, so one prolific blog cannot fill the
 /// screen.
 ///
+/// The last places go to blogs not on the list yet that the ranker is unsure
+/// of ([homeTriesOneIn]), so it can learn whether you like them.
+///
 /// Home is one short list a day (Lists.homeLength), so that you can finish it:
 /// nothing takes the place of a post you read until the next day ([homeDay]),
 /// unless you ask. Nor does a post that arrives while you are looking at Home
@@ -19,6 +22,9 @@ import 'store.dart';
 
 /// At most this many posts in a row from one blog.
 const homeRun = 2;
+
+/// One place on Home in this many tries a blog the ranker is unsure of.
+const homeTriesOneIn = 6;
 
 /// The hour a new day starts on Home: late enough that reading past midnight
 /// does not bring a new list.
@@ -37,6 +43,7 @@ class HomeCandidate {
     required this.id,
     required this.blogId,
     required this.claim,
+    this.drawnClaim,
     this.passesQuietBar = false,
   });
 
@@ -46,13 +53,19 @@ class HomeCandidate {
   /// Higher goes first.
   final double claim;
 
+  /// The claim it would have if your taste were one drawn at random from what
+  /// the ranker thinks possible: the less sure the ranker is of a post, the
+  /// more luck can raise it. Null without a ranker.
+  final double? drawnClaim;
+
   /// Whether the post is good enough to show from a Quiet blog.
   final bool passesQuietBar;
 }
 
 /// The ids of Home's posts in order, at most [length] of [candidates], given
 /// each blog's level by id. Pinned blogs get the first places, but no more than
-/// half of them while other blogs have posts to fill the rest.
+/// half of them while other blogs have posts to fill the rest. The last places
+/// are tries (see [_tries]).
 List<int> arrangeHome(
   List<HomeCandidate> candidates,
   Map<int, Level> levels, {
@@ -71,13 +84,30 @@ List<int> arrangeHome(
   final others = shown.where((post) => !isPinned(post));
   final pinnedPlaces = length ~/ 2;
   final inTurn = [...pinned.take(pinnedPlaces), ...others, ...pinned.skip(pinnedPlaces)];
-  return [for (final post in _spread(inTurn, length)) post.id];
+  final tryPlaces = length ~/ homeTriesOneIn;
+  final best = _spread(inTurn, length - tryPlaces);
+  final tries = _tries(shown, {for (final post in best) post.blogId}).take(tryPlaces);
+  // The rest, for when there is too little to try.
+  final order = {...best, ...tries, ...inTurn};
+  return [for (final post in _spread(order, length)) post.id];
+}
+
+/// A post from each blog not among [blogsOnHome], the one with the highest
+/// drawn claim, highest first. One each, as a draw that favors a blog favors
+/// all its posts: a prolific blog you never read would fill every place.
+Iterable<HomeCandidate> _tries(List<HomeCandidate> posts, Set<int> blogsOnHome) {
+  final drawn = [
+    for (final post in posts)
+      if (post.drawnClaim != null && !blogsOnHome.contains(post.blogId)) post,
+  ]..sort((a, b) => b.drawnClaim!.compareTo(a.drawnClaim!));
+  final tried = <int>{};
+  return drawn.where((post) => tried.add(post.blogId)).toList();
 }
 
 /// The first [length] of [posts], in turn, with no more than [homeRun] in a
 /// row from one blog: where the next would make the run too long, the next
 /// post from another blog goes first (even between a Pinned blog's posts).
-List<HomeCandidate> _spread(List<HomeCandidate> posts, int length) {
+List<HomeCandidate> _spread(Iterable<HomeCandidate> posts, int length) {
   final waiting = [...posts];
   final placed = <HomeCandidate>[];
   while (waiting.isNotEmpty && placed.length < length) {

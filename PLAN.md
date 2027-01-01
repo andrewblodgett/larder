@@ -104,9 +104,8 @@ important design decision in the project.
 
 **Home (Chef's Choice).** One list a day of 12 unread posts (a setting) of the
 last two months, short enough to finish: read posts stay, dimmed, and nothing
-takes their place until the next day, from 4 a.m. By claim (§5), drawn by Thompson sampling so posts the ranker is unsure of get a
-turn, never more than 2 of one blog in a row. Newest first until the ranker has
-enough data. This is the main screen. (Built first as a per-blog Home plus a
+takes their place until the next day, from 4 a.m. By claim (§5), never more than 2
+of one blog in a row. Newest first until the ranker has enough data. This is the main screen. (Built first as a per-blog Home plus a
 short Picks tab; folded together in milestone 7, when the per-blog Home and
 Blogs turned out to do the same job.)
 
@@ -247,8 +246,11 @@ v̂ ≈ b_blog + wᵀφ(post)
 - **Hyperparameters (α, σ², σ_b) tuned automatically** by maximizing the marginal
   likelihood (the evidence approximation, MacKay 1992), which has simple fixed-point
   updates. No cross-validation loop, no manual regularization strength.
-- **Posterior variance:** used by Home for Thompson sampling (one draw from the
-  posterior per session). Home uses the posterior mean only, so it stays deterministic.
+- **Posterior variance:** used for the last sixth of Home, by Thompson sampling (one
+  draw from the posterior a day), one post from each blog not on the list yet. The
+  rest of Home uses the posterior mean. (All of Home was drawn once; but a draw that
+  favors a blog favors all its posts, so a news feed never opened took up to 8 of
+  12 places on its lucky days.)
 
 ### Blog score (Home ordering)
 
@@ -271,10 +273,9 @@ The replay that picks τ_home uses the same claim, as it stood at each showing.
 
 ### Keeping the tuning honest
 
-Every refit is scored on held-out data, the most recent two weeks of posts, before
-it's used: rank correlation between predicted and estimated value on rated posts, and
-how high the posts you actually opened sat in Home. A refit that scores worse than the
-current model is not adopted. The history goes in a quiet Numbers page (like the
+Every refit is scored on held-out data, the most recent two weeks of posts: rank correlation between predicted and estimated value on rated posts, and
+how high the posts you actually opened sat in Home. The newest refit is always used:
+not adopting one that scores worse is still to do. The history goes in a quiet Numbers page (like the
 journal's) for when you're curious, and stays out of sight otherwise.
 
 ### Reasons (blog page)
@@ -446,10 +447,13 @@ link resolves, and every footnote reference finds its footnote.
      feed); a series is a title that, without its numbers and dates, three
      posts of one blog share.
    - Held-out check: the last 14 days' posts, scored by Spearman's ρ on ratings
-     and by how often an opened post is predicted above a skipped one. The model
-     with content features must beat the one without them, which is used
-     otherwise. Fewer than 10 held-out posts settle nothing. Every fit, with its report, goes in the fits table; the Numbers
-     page to show them is left for later.
+     and by how often an opened post is predicted above a skipped one, with at
+     least 10 of each. Content features are used whenever posts are embedded. (They
+     had to beat a model without them on those posts, but that was often chance: in
+     simulation a reader who cared for both topic and blog lost them in 5 of 12
+     fits, while a reader who cared only for blogs lost almost nothing by
+     keeping them, as the evidence shrinks them.) Every fit, with its report, goes
+     in the fits table; the Numbers page to show them is left for later.
    - τ_home is chosen from 1 to 90 days by how well a post's claim (value ×
      exp(−age/τ), less the days passed over) when shown on Home separated the
      rows you opened from those you passed over. It stays at 7 days until 20 of each have been shown, and moves

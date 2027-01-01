@@ -27,12 +27,11 @@ import 'value.dart';
 /// then Home is newest first.
 const minimumValues = 50, minimumOpened = 10;
 
-/// The most recent stretch of posts held out to check a fit before using it.
+/// The most recent stretch of posts held out to tell how well fits do.
 const heldOutSpan = Duration(days: 14);
 
-/// Held-out ratings, and held-out posts opened and skipped, needed before the
-/// two fits are compared on them: fewer would pick between them by chance, and
-/// flip the choice from day to day.
+/// Held-out ratings, and held-out posts opened and skipped, needed for a score
+/// on them: with fewer it would be mostly chance.
 const minimumHeldOut = 10;
 
 /// The parts of a prediction, for saying why (the blog page's reasons).
@@ -78,9 +77,9 @@ class Ranker {
   final int trainedOn;
 
   /// Whether it uses what posts are about (their embeddings, and how like
-  /// posts you judged they are), rather than only each blog's intercept,
-  /// length, excerpt and series: the simpler model it must beat on held-out
-  /// data.
+  /// posts you judged they are), which it does whenever they are embedded, and
+  /// not only each blog's intercept, length, excerpt and series. If what a
+  /// post is about says nothing of your taste, the evidence shrinks its weight.
   final bool semantic;
 
   /// What it expects of an average post from an average blog: with every
@@ -93,9 +92,9 @@ class Ranker {
       values.where((v) => v.source != ValueSource.skipped).length >= minimumOpened;
 
   /// Fits on [values], about the posts in [posts] (every post, judged or not:
-  /// PCA and series titles are learned from all of them). Checks the fit on
-  /// the posts first seen in the last [heldOutSpan] before [now] against the
-  /// model without content features, and keeps the better. Null with too little data.
+  /// PCA and series titles are learned from all of them). The report says how
+  /// well a fit without the posts first seen in the last [heldOutSpan] before
+  /// [now] predicts those. Null with too little data.
   static ({Ranker ranker, Map<String, Object?> report})? fit(
     List<LatentValue> values,
     List<PostFacts> posts, {
@@ -119,34 +118,22 @@ class Ranker {
     ];
 
     final report = <String, Object?>{'values': usable.length, 'heldOut': heldOut.length};
-    var semantic = shared.hasVectors;
-    if (semantic && enoughData(training)) {
-      final full = _fit(training, facts, shared, semantic: true);
-      final simple = _fit(training, facts, shared, semantic: false);
-      final fullScore = _HeldOutScore.of(full, heldOut, facts);
-      final simpleScore = _HeldOutScore.of(simple, heldOut, facts);
-      report['full'] = fullScore.toJson();
-      report['withoutContent'] = simpleScore.toJson();
-      // With nothing to compare on, the evidence has already guarded against
-      // fitting noise; with something, the simpler model wins ties.
-      if (fullScore.combined != null && simpleScore.combined != null) {
-        semantic = fullScore.combined! > simpleScore.combined!;
-      }
+    if (enoughData(training)) {
+      report['heldOutScore'] = _HeldOutScore.of(
+        _fit(training, facts, shared),
+        heldOut,
+        facts,
+      ).toJson();
     }
-    final ranker = _fit(usable, facts, shared, semantic: semantic);
-    report['semantic'] = semantic;
+    final ranker = _fit(usable, facts, shared);
+    report['semantic'] = ranker.semantic;
     report['hyperparameters'] = ranker.hyperparameters;
     return (ranker: ranker, report: report);
   }
 
-  static Ranker _fit(
-    List<LatentValue> values,
-    Map<int, PostFacts> facts,
-    _Shared shared, {
-    required bool semantic,
-  }) {
-    final (features, rows) = _Features.fit(values, facts, shared, semantic: semantic);
-    return _Evidence(rows, values, features).best(semantic: semantic);
+  static Ranker _fit(List<LatentValue> values, Map<int, PostFacts> facts, _Shared shared) {
+    final (features, rows) = _Features.fit(values, facts, shared);
+    return _Evidence(rows, values, features).best();
   }
 
   /// What the ranker expects of [post].
@@ -159,8 +146,8 @@ class Ranker {
     return Prediction(mean: dot(_weights, row), variance: variance, terms: terms, closest: closest);
   }
 
-  /// One draw of the weights from the posterior, to score posts with for one
-  /// take of Home's order (Thompson sampling).
+  /// One draw of the weights from the posterior, to score posts with for the
+  /// places on Home that try something (Thompson sampling).
   Vector sampleWeights(math.Random random) {
     final noise = [for (var i = 0; i < _weights.length; i++) _standardNormal(random)];
     final offset = _precision.solveUpper(noise);
@@ -240,20 +227,18 @@ class _Features {
     required this.neighbours,
     required this.means,
     required this.deviations,
-    required this.semantic,
   });
 
   /// The features for [values]' posts, and their rows.
   static (_Features, List<Vector>) fit(
     List<LatentValue> values,
     Map<int, PostFacts> facts,
-    _Shared shared, {
-    required bool semantic,
-  }) {
+    _Shared shared,
+  ) {
     final blogs = shared.blogs.toList()..sort();
     final blogColumns = {for (var i = 0; i < blogs.length; i++) blogs[i]: 1 + i};
     final body = shared.body;
-    final neighbours = !semantic || body == null
+    final neighbours = body == null
         ? null
         : Neighbours.of({
             for (final v in _newestJudged(values, facts))
@@ -266,7 +251,6 @@ class _Features {
       neighbours: neighbours,
       means: const [0, 0, 0, 0],
       deviations: const [1, 1, 1, 1],
-      semantic: semantic,
     );
     // Each training post's scores and neighbours, once: they are the slow part.
     final posts = [for (final v in values) facts[v.postId]!];
@@ -296,7 +280,6 @@ class _Features {
       neighbours: neighbours,
       means: means,
       deviations: deviations,
-      semantic: semantic,
     );
     return (
       features,
@@ -321,10 +304,9 @@ class _Features {
   final Neighbours? neighbours;
   final List<double> means;
   final List<double> deviations;
-  final bool semantic;
 
-  int get _bodySize => semantic ? shared.body?.size ?? 0 : 0;
-  int get _titleSize => semantic ? shared.title?.size ?? 0 : 0;
+  int get _bodySize => shared.body?.size ?? 0;
+  int get _titleSize => shared.title?.size ?? 0;
   int get _featureStart => 1 + blogColumns.length;
   int get width => _featureStart + _bodySize + _titleSize + 4;
 
@@ -439,7 +421,7 @@ class _Evidence {
   /// grids: each hyperparameter in turn moved to its best value with the
   /// others held, until none moves. The evidence is smooth and single-peaked
   /// in each, so this finds the grid's best in a fraction of the evaluations.
-  Ranker best({required bool semantic}) {
+  Ranker best() {
     final grids = [_noiseGrid, _blogVarianceGrid, _alphaGrid];
     var at = [3, 1, 3];
     final seen = <String, _Posterior?>{};
@@ -471,7 +453,7 @@ class _Evidence {
       chosen.factor,
       hyperparameters: chosen.hyperparameters,
       trainedOn: rows.length,
-      semantic: semantic,
+      semantic: features.shared.hasVectors,
     );
   }
 
@@ -593,12 +575,6 @@ class _HeldOutScore {
 
   /// The chance an opened post is predicted above a skipped one.
   final double? opened;
-
-  /// Their mean, on one scale (ρ mapped from [−1, 1] to [0, 1]).
-  double? get combined {
-    final parts = [if (ratings != null) (ratings! + 1) / 2, ?opened];
-    return parts.isEmpty ? null : parts.reduce((a, b) => a + b) / parts.length;
-  }
 
   Map<String, Object?> toJson() => {'ratings': ratings, 'opened': opened};
 }
