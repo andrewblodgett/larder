@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:larder/core/counts.dart';
 import 'package:larder/core/feed.dart';
+import 'package:larder/core/linked_sites.dart';
 import 'package:larder/core/refresh.dart';
 import 'package:larder/core/store.dart';
 import 'package:sqlite3/sqlite3.dart';
@@ -505,6 +506,70 @@ void main() {
     });
   });
 
+  group('blogs to suggest', () {
+    late int alice;
+    late int linking;
+
+    setUp(() {
+      alice = store.addBlog(feedUrl, feed([post('a', title: 'Essay')]), now: now);
+      linking = store.postsOf(alice).single.id;
+      store
+        ..saveSiteLinks(
+          linkedSites([
+            LikedPost(
+              id: linking,
+              blogId: alice,
+              url: null,
+              html: '<a href="https://bob.example/">Bob</a> <a href="https://bobs-old.example/">B</a>',
+              value: 0.8,
+              isLink: false,
+            ),
+          ], followed: const {}),
+        )
+        ..saveSite('unlinked.example', SiteOutcome.found, at: now, found: suggested('unlinked'))
+        ..saveSite('bob.example', SiteOutcome.found, at: now, found: suggested('bob'));
+    });
+
+    List<String> sites() => [for (final blog in store.foundBlogs()) blog.site];
+
+    test('are those found that a post you liked links to, with the post', () {
+      final blog = store.foundBlogs().single;
+      expect(blog.site, 'bob.example');
+      expect(blog.expected, 0.7);
+      expect(blog.links.single.postTitle, 'Essay');
+      expect(blog.links.single.value, 0.8);
+    });
+
+    test('leave out a blog once you follow it, or the one that linked to it is gone', () {
+      final bob = store.addBlog(
+        Uri.parse('https://bob.example/other-feed'),
+        ParsedFeed(title: 'Bob', siteUrl: null, posts: const []),
+        now: now,
+      );
+      expect(sites(), isEmpty);
+      store.removeBlog(bob);
+      expect(sites(), ['bob.example']);
+      store.removeBlog(alice);
+      expect(sites(), isEmpty);
+    });
+
+    test('leave out a blog you do not want, whichever site led to it', () {
+      store
+        ..saveSite('bobs-old.example', SiteOutcome.found, at: now, found: suggested('bob'))
+        ..neverSuggest('bob.example', Uri.parse('https://bob.example/feed'));
+      expect(sites(), isEmpty);
+      expect(store.unwantedSites(), {'bob.example', 'bobs-old.example'});
+    });
+
+    test('how long a look at a site holds depends on what came of it', () {
+      store.saveSite('bob.example', SiteOutcome.unreachable, at: now);
+      expect(sites(), isEmpty);
+      expect(store.sitesLookedAt()['bob.example'], now.add(const Duration(days: 7)));
+      expect(store.sitesLookedAtSince(now), 2);
+      expect(store.sitesLookedAtSince(now.add(const Duration(seconds: 1))), 0);
+    });
+  });
+
   test('a version 1 file is upgraded, its posts left to be counted', () {
     final folder = Directory.systemTemp.createTempSync('larder_store');
     final path = '${folder.path}/larder.db';
@@ -519,6 +584,9 @@ void main() {
       ..execute('DROP TRIGGER post_text_delete')
       ..execute('DROP TABLE saved')
       ..execute('DROP TABLE home_order')
+      ..execute('DROP TABLE site_links')
+      ..execute('DROP TABLE linked_sites')
+      ..execute('DROP TABLE unwanted_sites')
       ..execute('DROP INDEX events_by_kind')
       ..execute('ALTER TABLE posts DROP COLUMN counted')
       ..execute('ALTER TABLE posts DROP COLUMN embedded_with')
@@ -572,3 +640,12 @@ void main() {
     check.close();
   });
 }
+
+SuggestedBlog suggested(String name) => SuggestedBlog(
+  site: '$name.example',
+  feedUrl: Uri.parse('https://$name.example/feed'),
+  siteUrl: Uri.parse('https://$name.example/'),
+  title: name,
+  expected: 0.7,
+  postsPerWeek: 1,
+);

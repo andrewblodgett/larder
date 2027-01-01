@@ -228,6 +228,15 @@ class _SettingsPageState extends State<SettingsPage> {
                 onChoose: (show) => _lists((l) => l.copyWith(paywalled: show)),
                 note: 'Posts whose rest is behind a paywall, on Home and Blogs.',
               ),
+              ChoiceRow<bool>(
+                label: 'Suggested blogs',
+                options: const [(true, 'Show'), (false, 'Hide')],
+                chosen: lists.suggestions,
+                onChoose: (show) => _lists((l) => l.copyWith(suggestions: show)),
+                note:
+                    'At the end of Blogs, from the links in posts you liked. To find them, '
+                    'Larder visits a few of the sites linked to each day.',
+              ),
             ],
           ),
 

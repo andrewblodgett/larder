@@ -29,9 +29,13 @@ class Discovered {
 }
 
 class DiscoveryError implements Exception {
-  const DiscoveryError(this.message);
+  const DiscoveryError(this.message, {this.unreachable = false});
 
   final String message;
+
+  /// Whether the address could not be fetched at all, which may pass, rather
+  /// than having no feed.
+  final bool unreachable;
 
   @override
   String toString() => message;
@@ -79,7 +83,7 @@ Future<Discovered> discoverFeed(Fetcher fetcher, String typed) async {
   try {
     page = await fetcher.get(address);
   } on FetchError catch (error) {
-    throw DiscoveryError('Could not reach ${address.host}: $error.');
+    throw DiscoveryError('Could not reach ${address.host}: $error.', unreachable: true);
   }
   tried.add(address);
   final direct = await tryFeed(address, already: page);

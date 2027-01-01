@@ -28,10 +28,28 @@ const keptPerDayPassedOver = 0.7;
 /// treat every blog alike.
 const frequencyPower = 0.25;
 
+/// The share of its claims a blog with [postsPerWeek] keeps (see [frequencyPower]).
+double keptForFrequency(double postsPerWeek) =>
+    math.pow(1 + postsPerWeek, -frequencyPower).toDouble();
+
+/// A post you opened counts as liked from this value: fine or better, as one
+/// you read to the end is without a rating (see BehaviourModel.prior).
+const _likedFrom = 0.5;
+
 class Ranking {
-  Ranking(this.ranker, this.examination, this.homeTau, this.report, this.predictions);
+  Ranking(
+    this.ranker,
+    this.examination,
+    this.homeTau,
+    this.report,
+    this.predictions, {
+    required this.liked,
+  });
 
   final Ranker ranker;
+
+  /// How much you liked each post you opened and liked, by post id.
+  final Map<int, double> liked;
 
   /// How likely you are to look at each place on Home.
   final Examination examination;
@@ -69,13 +87,24 @@ class Ranking {
     for (final id in candidates) {
       if (facts.containsKey(id)) predict(id);
     }
-    return Ranking(fitted.ranker, examination, homeTau.tau, {
-      ...fitted.report,
-      'behaviour': behaviour.toJson(),
-      'examination': examination.toJson(),
-      'homeTauDays': homeTau.tau.inHours / 24,
-      'homeTauScore': homeTau.score,
-    }, predictions);
+    return Ranking(
+      fitted.ranker,
+      examination,
+      homeTau.tau,
+      {
+        ...fitted.report,
+        'behaviour': behaviour.toJson(),
+        'examination': examination.toJson(),
+        'homeTauDays': homeTau.tau.inHours / 24,
+        'homeTauScore': homeTau.score,
+      },
+      predictions,
+      liked: {
+        for (final value in values)
+          if (value.source != ValueSource.skipped && value.value >= _likedFrom)
+            value.postId: value.value,
+      },
+    );
   }
 
   Prediction predict(PostFacts post) =>
@@ -174,7 +203,7 @@ class Ranking {
     HomeCandidate candidate(PostFacts post) {
       final expected = predict(post).mean;
       final age = ages[post.id] ?? Duration.zero;
-      final rarity = math.pow(1 + (postsPerWeek[post.blogId] ?? 0), -frequencyPower);
+      final rarity = keptForFrequency(postsPerWeek[post.blogId] ?? 0);
       double claimOf(double value) => rarity * _claim(value, age, passedOver(post.id), homeTau);
       return HomeCandidate(
         id: post.id,

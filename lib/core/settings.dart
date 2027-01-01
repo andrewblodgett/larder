@@ -87,6 +87,7 @@ class Lists {
     this.paywalled = true,
     this.homeLength = 12,
     this.homeReachDays = 60,
+    this.suggestions = true,
   });
 
   factory Lists.fromJson(Object? json) {
@@ -106,6 +107,7 @@ class Lists {
         defaults.homeReachDays,
         homeReachChoices.contains,
       ),
+      suggestions: fields.pick('suggestions', defaults.suggestions),
     );
   }
 
@@ -115,6 +117,7 @@ class Lists {
     'paywalled': paywalled,
     'homeLength': homeLength,
     'homeReachDays': homeReachDays,
+    'suggestions': suggestions,
   };
 
   Lists copyWith({
@@ -123,12 +126,14 @@ class Lists {
     bool? paywalled,
     int? homeLength,
     int? homeReachDays,
+    bool? suggestions,
   }) => Lists(
     postsPerBlog: postsPerBlog ?? this.postsPerBlog,
     readOnBlogs: readOnBlogs ?? this.readOnBlogs,
     paywalled: paywalled ?? this.paywalled,
     homeLength: homeLength ?? this.homeLength,
     homeReachDays: homeReachDays ?? this.homeReachDays,
+    suggestions: suggestions ?? this.suggestions,
   );
 
   /// How many of each blog's newest posts Blogs shows.
@@ -145,6 +150,10 @@ class Lists {
 
   /// How far back Home looks for unread posts.
   final int homeReachDays;
+
+  /// Whether Larder looks for blogs you might want to follow, and Blogs ends
+  /// with the best of them.
+  final bool suggestions;
 
   Duration get homeReach => Duration(days: homeReachDays);
 }

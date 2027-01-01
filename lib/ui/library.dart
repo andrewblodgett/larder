@@ -17,6 +17,7 @@ import '../core/embedding_workers.dart';
 import '../core/features.dart';
 import '../core/fetch.dart';
 import '../core/home.dart';
+import '../core/linked_sites.dart';
 import '../core/meaning.dart';
 import '../core/opml.dart';
 import '../core/ranker.dart';
@@ -27,6 +28,7 @@ import '../core/refresh.dart';
 import '../core/search.dart';
 import '../core/settings.dart';
 import '../core/store.dart';
+import '../core/suggestions.dart';
 import '../core/text.dart';
 import '../core/value.dart';
 
@@ -119,6 +121,7 @@ class Library extends ChangeNotifier {
     this.modelFolder,
     this._lists = const Lists(),
     this.clock = DateTime.now,
+    this._findBlog = findBlog,
   }) : fetcher = fetcher ?? Fetcher(),
        _readTime = switch (store.adoptedFit(readTimeFit)) {
          final String json => ReadTimeModel.fromJson(json),
@@ -147,6 +150,10 @@ class Library extends ChangeNotifier {
   /// Tells the time (tests move it on a day).
   final DateTime Function() clock;
   late final _refresher = Refresher(store, fetcher);
+
+  /// How a site's blog is found (tests have no web to find one on).
+  final Future<NewBlog?> Function(Uri page) _findBlog;
+  late final _suggestionFinder = SuggestionFinder(store, embed: _embedForJudging, find: _findBlog);
   Timer? _timer;
 
   /// Every blog, alphabetical.
@@ -187,6 +194,10 @@ class Library extends ChangeNotifier {
   /// Each blog's newest few posts, by blog id.
   Map<int, List<Post>> get latest => _latest;
   Map<int, List<Post>> _latest = const {};
+
+  /// Blogs you might want to follow, the best first (see core/suggestions.dart).
+  List<SuggestedBlog> get suggestions => _suggestions;
+  List<SuggestedBlog> _suggestions = const [];
 
   /// Continue: posts you started and stopped partway through (the most
   /// recently read first, with how far you got), and posts you saved.
@@ -235,10 +246,14 @@ class Library extends ChangeNotifier {
         lists.homeLength != _lists.homeLength ||
         lists.homeReach != _lists.homeReach ||
         lists.paywalled != _lists.paywalled;
+    final changesSuggestions = lists.suggestions != _lists.suggestions;
     _lists = lists;
-    if (!changesHome) return;
-    _takeHomeOrder();
-    _reload();
+    if (changesSuggestions) {
+      _suggestionFinder.stopped = !lists.suggestions;
+      unawaited(lookForSuggestions());
+    }
+    if (changesHome) _takeHomeOrder();
+    if (changesHome || changesSuggestions) _reload();
   }
 
   /// How often every blog is checked, which the settings page sets. A change
@@ -291,6 +306,7 @@ class Library extends ChangeNotifier {
     _reload();
     unawaited(embedUnembedded());
     unawaited(fetchArticles());
+    if (!summary.offline) unawaited(lookForSuggestions());
   }
 
   /// Takes Home's order again after a check of the blogs, if that was the
@@ -516,6 +532,48 @@ class Library extends ChangeNotifier {
       debugPrint('post $id: $error');
       store.saveEmbedding(id, workers.modelName);
     }
+  }
+
+  /// Once a day, looks for blogs you might want to follow, if that is on and
+  /// the ranker has enough to judge them by.
+  Future<void> lookForSuggestions() async {
+    final ranking = _ranking;
+    if (_lookingForSuggestions || _disposed || !_lists.suggestions || ranking == null) return;
+    final now = clock();
+    final last = _lookedForSuggestions;
+    if (last != null && homeDay(last) == homeDay(now)) return;
+    _lookingForSuggestions = true;
+    try {
+      await _suggestionFinder.look(ranking, now: now);
+      if (!_suggestionFinder.stopped) _lookedForSuggestions = now;
+    } on WorkersStopped catch (error) {
+      // As in embedUnembedded: the sites left wait for another day.
+      if (!_disposed) debugPrint('looking for blogs to suggest stopped: $error');
+    } finally {
+      _lookingForSuggestions = false;
+    }
+    _reload();
+  }
+
+  bool _lookingForSuggestions = false;
+
+  /// When that was last done since Larder started.
+  DateTime? _lookedForSuggestions;
+
+  /// What a post of a blog you do not follow is about, for the ranker to judge
+  /// it by; null without a model, or for a post it fails on.
+  Future<PostVectors?> _embedForJudging(String title, String html) async {
+    try {
+      return await (await _startWorkers())?.embed(title, html);
+    } on EmbeddingFailed {
+      return null;
+    }
+  }
+
+  /// Stops suggesting [blog], for good.
+  void dismissSuggestion(SuggestedBlog blog) {
+    store.neverSuggest(blog.site, blog.feedUrl);
+    _reload();
   }
 
   /// The workers, started the first time they are needed; null without a
@@ -977,8 +1035,11 @@ class Library extends ChangeNotifier {
 
   void unsubscribe(int blogId) => unsubscribeAll([blogId]);
 
+  /// Stops following [blogIds], and never suggests them.
   void unsubscribeAll(Iterable<int> blogIds) {
     for (final id in blogIds) {
+      final blog = store.blog(id);
+      if (blog != null) store.neverSuggest(siteOf(blog.siteUrl ?? blog.feedUrl), blog.feedUrl);
       store.removeBlog(id);
     }
     _reload();
@@ -1004,6 +1065,7 @@ class Library extends ChangeNotifier {
     _home = store.postsWithIds(_homeIds);
     _started = store.startedPosts(since: now.subtract(continueLasts), through: readTimeThrough);
     _saved = store.savedPosts();
+    _suggestions = _lists.suggestions ? bestSuggestions(store.foundBlogs()) : const [];
     notifyListeners();
   }
 
@@ -1013,6 +1075,7 @@ class Library extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _refresher.stopped = true;
+    _suggestionFinder.stopped = true;
     _timer?.cancel();
     _reloadTimer?.cancel();
     importing.dispose();

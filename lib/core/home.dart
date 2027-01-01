@@ -45,6 +45,9 @@ DateTime homeDay(DateTime time) {
   return DateTime(local.year, local.month, local.day - yesterday);
 }
 
+/// When the day that [time] is in started on Home.
+DateTime homeDayStart(DateTime time) => homeDay(time).copyWith(hour: homeDayStartsAt);
+
 /// What Home needs to know to place a post.
 class HomeCandidate {
   const HomeCandidate({

@@ -106,6 +106,16 @@ one is a post Larder expects you to rate four stars or more), and Normal ones go
 where the order puts them. A blog that posts too much can go Quiet instead of
 being unsubscribed.
 
+At the end of Blogs come up to three blogs you do not follow and might want to,
+from the links in posts you liked (rated three stars or more, or read to the end):
+each says which post linked to it and which of its own posts to try. Click its name to
+look at it in your browser, Subscribe to follow it, or "Not for me" to never see it
+again. A blog you unsubscribe from is not suggested either. To find them, Larder
+visits up to ten of the sites linked to each day, without your having clicked those
+links, and judges each blog by its newest posts as it does the ones you follow. It
+sends nothing about you to anyone, and starts once it has enough of your reading to go
+on. Settings, under Lists, turns it off.
+
 The Continue tab keeps the posts you stopped partway through, with the minutes
 left, and the posts you saved for later (Ctrl+S, or Save under a post's title),
 which stay until you unsave them.
@@ -131,7 +141,7 @@ The defaults are meant to be good as they are.
   Export OPML… saves yours for one.
 - **Lists:** how close rows are, how many posts Home has and how far back it
   looks, how many posts each blog shows on Blogs, whether read or paywalled posts
-  show.
+  show, whether Blogs suggests new blogs.
 - **Behaviour:** whether the top bar stays while you read or fades, whether opening a
   post makes it read or ten seconds of reading does, whether links to posts
   you follow open in Larder, whether tabs come back at start, starting at

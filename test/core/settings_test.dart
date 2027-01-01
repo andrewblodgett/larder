@@ -44,6 +44,7 @@ void main() {
         paywalled: false,
         homeLength: 20,
         homeReachDays: 14,
+        suggestions: false,
       ),
       behaviour: Behaviour(
         fadeTopBar: true,

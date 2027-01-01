@@ -92,6 +92,9 @@ No HTTP package; `dart:io` HttpClient covers conditional GET.
 | `ratings` | post_id, stars (0.5 to 5), timestamp |
 | `positions` | post_id, paragraph_index, offset_in_paragraph |
 | `home_order` | post_id, place, drawn_at: the day's Home, shown as Larder starts |
+| `linked_sites` | site, outcome (found / poorMatch / noBlog / unreachable), checked_at, and the blog found: feed_url, site_url, title, expected, posts_per_week, best_post |
+| `site_links` | site, post_id, value: the posts you liked that link to each site |
+| `unwanted_sites` | site: never suggested |
 | `fits` | timestamp, model (ranker / read time), hyperparameters, held-out scores, adopted (the last 200 of each model) |
 
 Every signal is stored as a raw event, and scores are derived from events. That way
@@ -111,7 +114,8 @@ Blogs turned out to do the same job.)
 
 **Blogs.** Every blog, pinned first, then by when it last posted, each with its
 3 newest posts (a setting); Quiet blogs after a line. Shows "last posted 3 days
-ago" where an unread count would go. Subscription levels are set here.
+ago" where an unread count would go. Subscription levels are set here. The page ends
+with up to three blogs you might want to follow (§5, "Suggesting blogs").
 
 **Continue.** Posts you started but didn't finish (resume where you left off), plus
 saved posts.
@@ -292,6 +296,32 @@ negatively, phrased in plain words: a series title, this blog's average, or the 
 similar post you skipped ("similar to *Links for October*, which you didn't open").
 Promoted posts can say the same in reverse ("similar to *Why is the human body so
 crap except for the liver?*, which you rated 4.5★").
+
+### Suggesting blogs
+
+Everything above chooses among blogs you picked. This finds ones to pick from, and
+only ever suggests: a blog gets on Home by your subscribing to it, so the guards in §1
+hold.
+
+- **Candidates** are the sites linked to from posts you liked (v̂ ≥ 0.5: rated three
+  stars or more, or read to the end). No service or list of blogs is needed, and a
+  link is a recommendation by a writer you like. Left out: sites you follow,
+  a short list of sites that are not blogs, links to files, and anything not on the
+  public internet, since Larder visits these without a click.
+- **Each day**, up to 10 sites not looked at lately, most vouched for first. The
+  feed is found as in subscribing, and the ranker predicts its 8 newest posts. It has
+  no intercept for the blog, so that is 0, as for a new subscription. Their mean is
+  ŷ_blog. A blog below μ, the average post's, is not suggested.
+- **Order:** claim(blog) = ŷ_blog · (1 + its posts a week)^(−¼) · (1 − ½^s), where s
+  sums v̂ of the post you liked most that links to it from each of your blogs. The
+  embeddings say what a blog is about but not whether it is good; the last factor
+  is there for that. Like Home's, it is a choice and not a prediction.
+- **Kept** so that no site is visited again for a while: 30 days for a blog found, 90
+  for a poor match, 180 without a feed, 7 if it could not be reached.
+
+Known limits: it reaches only one link from what you read; the blogs of a shared host
+(people's pages at a university) count as one site; and a feed that sends only excerpts
+is judged by those, which the ranker tends to mark down.
 
 ### Cold start
 
@@ -574,6 +604,9 @@ link resolves, and every footnote reference finds its footnote.
      window's icons are ready before the first frame. The window keeps its
      size (`window.ini`, written by the runner). A second launch hands its
      activation token to the first, whose window comes forward.
+
+   - Suggested blogs at the end of Blogs (schema 11), from the links in posts you
+     liked; §5 has how. A setting turns it off.
 
 The ranker is fifth on purpose. It needs real reading data, and steps 1 to 4 give
 you a reader worth using while that data accumulates.

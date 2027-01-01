@@ -16,11 +16,12 @@ import 'package:sqlite3/sqlite3.dart';
 import 'counts.dart';
 import 'features.dart';
 import 'feed.dart';
+import 'linked_sites.dart';
 import 'search.dart';
 import 'text.dart';
 
 /// Bumped whenever the schema changes; [Store] upgrades older files step by step.
-const schemaVersion = 10;
+const schemaVersion = 11;
 
 /// What came of looking at a post's page for the rest of its text.
 enum ArticleState {
@@ -184,6 +185,69 @@ class FeedState {
 
   /// Not before this time, after failures.
   final DateTime? retryAfter;
+}
+
+/// What came of looking at a site that posts you liked link to, for a blog you
+/// might want to follow.
+enum SiteOutcome {
+  /// It has a blog the ranker expects you to like.
+  found(lookAgainAfter: Duration(days: 30)),
+
+  /// It has a blog the ranker expects less of than of the ones you follow.
+  poorMatch(lookAgainAfter: Duration(days: 90)),
+
+  /// It has no feed, or one with nothing new.
+  noBlog(lookAgainAfter: Duration(days: 180)),
+
+  /// It could not be reached.
+  unreachable(lookAgainAfter: Duration(days: 7));
+
+  const SiteOutcome({required this.lookAgainAfter});
+
+  /// How long what was found holds.
+  final Duration lookAgainAfter;
+}
+
+/// A blog found on a site that posts you liked link to.
+class SuggestedBlog {
+  const SuggestedBlog({
+    required this.site,
+    required this.feedUrl,
+    required this.siteUrl,
+    required this.title,
+    required this.expected,
+    required this.postsPerWeek,
+    this.bestPost,
+    this.links = const [],
+  });
+
+  final String site;
+  final Uri feedUrl;
+  final Uri siteUrl;
+  final String title;
+
+  /// What the ranker expects you to think of its posts, on average, 0 to 1.
+  final double expected;
+  final double postsPerWeek;
+
+  /// The title of the recent post the ranker expects you to like most, if it
+  /// has one.
+  final String? bestPost;
+
+  /// The posts of yours that link to it, one from each blog, the one you
+  /// liked most first.
+  final List<BlogLink> links;
+}
+
+/// A post you liked that links to a [SuggestedBlog].
+class BlogLink {
+  const BlogLink({required this.blogTitle, required this.postTitle, required this.value});
+
+  final String blogTitle;
+  final String postTitle;
+
+  /// How much you liked it, 0 to 1.
+  final double value;
 }
 
 class Store {
@@ -364,6 +428,33 @@ class Store {
     _step(10, () {
       // When Home's order was drawn, as it holds for the day.
       _db.execute('ALTER TABLE home_order ADD COLUMN drawn_at INTEGER NOT NULL DEFAULT 0');
+    });
+    _step(11, () {
+      // For suggesting blogs: what came of looking at the sites that posts you
+      // liked link to (the columns after checked_at are null where there is no
+      // blog); the posts that link to each site, looked at or not; and the
+      // sites never to suggest.
+      _db.execute('''
+        CREATE TABLE linked_sites (
+          site TEXT PRIMARY KEY,
+          outcome TEXT NOT NULL,
+          checked_at INTEGER NOT NULL,
+          feed_url TEXT,
+          site_url TEXT,
+          title TEXT,
+          expected REAL,
+          posts_per_week REAL,
+          best_post TEXT
+        );
+        CREATE TABLE site_links (
+          site TEXT NOT NULL,
+          post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+          value REAL NOT NULL,
+          PRIMARY KEY (site, post_id)
+        );
+        CREATE INDEX site_links_by_post ON site_links (post_id);
+        CREATE TABLE unwanted_sites (site TEXT PRIMARY KEY);
+      ''');
     });
   }
 
@@ -817,6 +908,146 @@ class Store {
         ),
     ];
   }
+
+  // --- blogs to suggest ---
+
+  /// The posts in [liked] (how much you liked each, by id), to search for links.
+  List<LikedPost> likedPosts(Map<int, double> liked) {
+    if (liked.isEmpty) return const [];
+    return [
+      // Ids are ints, so joining them into the query is safe.
+      for (final row in _db.select('''
+        SELECT posts.id, posts.feed_id, posts.url, posts.html, feeds.fetch_links
+        FROM posts JOIN feeds ON feeds.id = posts.feed_id
+        WHERE posts.id IN (${liked.keys.join(',')})
+      '''))
+        LikedPost(
+          id: row['id'] as int,
+          blogId: row['feed_id'] as int,
+          url: _uri(row['url']),
+          html: row['html'] as String,
+          value: liked[row['id']]!,
+          isLink: row['fetch_links'] == 1,
+        ),
+    ];
+  }
+
+  /// The sites of the blogs you follow.
+  Set<String> followedSites() => {
+    for (final row in _db.select('SELECT url, site_url FROM feeds')) ...[
+      siteOf(Uri.parse(row['url'] as String)),
+      if (_uri(row['site_url']) case final siteUrl?) siteOf(siteUrl),
+    ],
+  };
+
+  /// Each site looked at, with when to look again.
+  Map<String, DateTime> sitesLookedAt() => {
+    for (final row in _db.select('SELECT site, outcome, checked_at FROM linked_sites'))
+      row['site'] as String: _time(row['checked_at'])!
+          .add(SiteOutcome.values.byName(row['outcome'] as String).lookAgainAfter),
+  };
+
+  /// How many sites have been looked at since [time].
+  int sitesLookedAtSince(DateTime time) =>
+      _db.select('SELECT COUNT(*) AS n FROM linked_sites WHERE checked_at >= ?', [
+            time.millisecondsSinceEpoch,
+          ]).first['n']
+          as int;
+
+  /// Notes what came of looking at [site], with the blog if one was [found].
+  void saveSite(String site, SiteOutcome outcome, {required DateTime at, SuggestedBlog? found}) =>
+      _db.execute(
+        '''
+        INSERT INTO linked_sites (site, outcome, checked_at, feed_url, site_url, title, expected,
+                                  posts_per_week, best_post)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT (site) DO UPDATE SET
+          outcome = excluded.outcome, checked_at = excluded.checked_at,
+          feed_url = excluded.feed_url, site_url = excluded.site_url, title = excluded.title,
+          expected = excluded.expected, posts_per_week = excluded.posts_per_week,
+          best_post = excluded.best_post
+        ''',
+        [
+          site,
+          outcome.name,
+          at.millisecondsSinceEpoch,
+          found?.feedUrl.toString(),
+          found?.siteUrl.toString(),
+          found?.title,
+          found?.expected,
+          found?.postsPerWeek,
+          found?.bestPost,
+        ],
+      );
+
+  /// Keeps which posts link to each of [sites], in place of what was kept
+  /// before.
+  void saveSiteLinks(Map<String, LinkedSite> sites) => _inTransaction(() {
+    _db.execute('DELETE FROM site_links');
+    for (final MapEntry(key: site, value: linked) in sites.entries) {
+      for (final post in linked.posts.values) {
+        // Only if it still exists: its blog may have gone in the meantime.
+        _db.execute(
+          'INSERT INTO site_links (site, post_id, value) SELECT ?, id, ? FROM posts WHERE id = ?',
+          [site, post.value, post.id],
+        );
+      }
+    }
+  });
+
+  /// The blogs found that posts you liked link to, less those you follow or do
+  /// not want.
+  List<SuggestedBlog> foundBlogs() {
+    final links = <String, List<BlogLink>>{};
+    for (final row in _db.select('''
+      SELECT site_links.site, site_links.value, posts.title AS post,
+             COALESCE(feeds.name, feeds.title) AS blog
+      FROM site_links JOIN posts ON posts.id = site_links.post_id
+      JOIN feeds ON feeds.id = posts.feed_id
+      WHERE site_links.site IN (SELECT site FROM linked_sites WHERE outcome = 'found')
+      ORDER BY site_links.value DESC, posts.id DESC
+    ''')) {
+      (links[row['site'] as String] ??= []).add(
+        BlogLink(
+          blogTitle: row['blog'] as String,
+          postTitle: row['post'] as String,
+          value: row['value'] as double,
+        ),
+      );
+    }
+    final followed = followedSites();
+    return [
+      for (final row in _db.select('''
+        SELECT * FROM linked_sites
+        WHERE outcome = 'found' AND site NOT IN (SELECT site FROM unwanted_sites)
+          AND feed_url NOT IN (SELECT url FROM feeds)
+      '''))
+        if (links[row['site']] case final links? when !followed.contains(row['site']))
+          SuggestedBlog(
+            site: row['site'] as String,
+            feedUrl: Uri.parse(row['feed_url'] as String),
+            siteUrl: Uri.parse(row['site_url'] as String),
+            title: row['title'] as String,
+            expected: row['expected'] as double,
+            postsPerWeek: row['posts_per_week'] as double,
+            bestPost: row['best_post'] as String?,
+            links: links,
+          ),
+    ];
+  }
+
+  /// Sites not to suggest: you said so, or unsubscribed from their blog.
+  Set<String> unwantedSites() => {
+    for (final row in _db.select('SELECT site FROM unwanted_sites')) row['site'] as String,
+  };
+
+  /// Never suggests the blog on [site] with the feed [feedUrl], on that site
+  /// or another that led to it.
+  void neverSuggest(String site, Uri feedUrl) => _db.execute(
+    'INSERT OR IGNORE INTO unwanted_sites (site) '
+    'SELECT ? UNION SELECT site FROM linked_sites WHERE feed_url = ?',
+    [site, '$feedUrl'],
+  );
 
   // --- what you do ---
   //

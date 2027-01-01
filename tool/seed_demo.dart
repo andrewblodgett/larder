@@ -7,7 +7,9 @@
 import 'dart:io';
 
 import 'package:larder/core/feed.dart';
+import 'package:larder/core/linked_sites.dart';
 import 'package:larder/core/store.dart';
+import 'package:larder/core/value.dart';
 import 'package:larder/platform/places.dart';
 
 void main() {
@@ -74,6 +76,7 @@ void main() {
     }
   }
   _addHistory(store, now);
+  _addSuggestions(store, now);
   // The reader's test posts (test/fixtures), each marked up the way one
   // publishing tool does it. Their pictures point at made-up addresses, so
   // they show how a picture that cannot load looks.
@@ -133,6 +136,46 @@ void _addHistory(Store store, DateTime now) {
       if (i.isEven) store.setRating(post.id, stars - (i % 4 == 0 ? 0 : 1), at: opened);
     }
   }
+}
+
+/// Blogs for the end of the Blogs page to suggest, as if posts you liked had
+/// linked to them.
+void _addSuggestions(Store store, DateTime now) {
+  const found = {
+    'Error Bars for Everyone': 'How many digits do you need?',
+    'The Patient Gardener': 'A year of doing nothing to the lawn',
+    'Small Proofs': 'Why every symmetric matrix has real eigenvalues',
+  };
+  final liked = {
+    for (final post in store.histories())
+      if (post.stars case final stars? when stars >= 4) post.postId: starsToValue(stars),
+  };
+  final posts = store.likedPosts(liked);
+  final sites = <String, LinkedSite>{};
+  for (final (i, MapEntry(key: title, value: bestPost)) in found.entries.indexed) {
+    final site = '${title.toLowerCase().replaceAll(' ', '-')}.example';
+    final page = Uri.parse('https://$site/');
+    final linked = sites[site] = LinkedSite(page);
+    // The first is linked to by every blog, the others by one each.
+    for (final post in i == 0 ? posts : [posts[i * 3]]) {
+      linked.posts[post.blogId] = post;
+    }
+    store.saveSite(
+      site,
+      SiteOutcome.found,
+      at: now,
+      found: SuggestedBlog(
+        site: site,
+        feedUrl: page.resolve('/feed'),
+        siteUrl: page,
+        title: title,
+        expected: 0.6,
+        postsPerWeek: 0.5,
+        bestPost: bestPost,
+      ),
+    );
+  }
+  store.saveSiteLinks(sites);
 }
 
 ParsedPost _fixturePost(File file, DateTime published) {

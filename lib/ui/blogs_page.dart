@@ -5,6 +5,7 @@
 /// Pointing at a blog's name shows its level to change; clicking the name
 /// opens its page, with every post it has published. A blog whose refresh
 /// keeps failing says so in one faint line (the whole reason is on its page).
+/// At the very end come a few blogs you might want to follow.
 library;
 
 import 'package:cosmic_kit/cosmic_kit.dart';
@@ -17,6 +18,7 @@ import 'column.dart';
 import 'empty_page.dart';
 import 'level_choice.dart';
 import 'post_row.dart';
+import 'suggested_blogs.dart';
 
 class BlogsPage extends StatelessWidget {
   const BlogsPage({super.key, required this.app});
@@ -62,6 +64,7 @@ class BlogsPage extends StatelessWidget {
         for (final blog in loud) () => group(blog),
         if (quiet.isNotEmpty) () => quietNote,
         for (final blog in quiet) () => group(blog),
+        if (library.suggestions.isNotEmpty) () => SuggestedBlogs(library: library),
       ];
       return ColumnPage.list(
         itemCount: items.length,

@@ -3,10 +3,12 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:larder/core/discovery.dart';
 import 'package:larder/core/feed.dart';
 import 'package:larder/core/opml.dart';
 import 'package:larder/core/settings.dart';
 import 'package:larder/core/store.dart';
+import 'package:larder/core/suggestions.dart';
 import 'package:larder/ui/library.dart';
 
 import '../core/fake_web.dart';
@@ -64,8 +66,8 @@ void main() {
 
   /// Three blogs with history enough for the ranker: Blog 0 you read through,
   /// the others you pass over. The newest post of each is left unread. Their
-  /// feeds are at [origin].
-  Store storeWithHistory({String origin = 'https://blogs.example'}) {
+  /// feeds are at [origin], and every post ends with [ending].
+  Store storeWithHistory({String origin = 'https://blogs.example', String ending = ''}) {
     final now = DateTime.now();
     final store = Store.inMemory();
     for (var blog = 0; blog < 3; blog++) {
@@ -81,7 +83,7 @@ void main() {
                 title: 'Post $blog-$i about the ${blog == 0 ? 'cat' : 'dog'}',
                 url: null,
                 published: now.subtract(Duration(days: 40 - i)),
-                html: '<p>The ${blog == 0 ? 'cat' : 'dog'} and the garden, part $i.</p>',
+                html: '<p>The ${blog == 0 ? 'cat' : 'dog'} and the garden, part $i.</p>$ending',
               ),
           ],
         ),
@@ -162,6 +164,130 @@ void main() {
 
     final titles = [for (final post in library.home) post.title];
     expect(titles, containsAllInOrder(['Post 0-25 about the cat', ignored.title]));
+  });
+
+  group('suggesting blogs', () {
+    const links =
+        '<p><a href="https://cats.example/1">Cats</a> <a href="https://dogs.example/1">Dogs</a> '
+        '<a href="https://shop.example/">Shop</a></p>';
+
+    /// The sites looked at, in order.
+    late List<String> visited;
+
+    NewBlog blogAbout(String subject) => NewBlog(
+      feedUrl: Uri.parse('https://${subject}s.example/feed'),
+      siteUrl: Uri.parse('https://${subject}s.example/'),
+      title: 'All about ${subject}s',
+      postsPerWeek: 1,
+      newest: [
+        for (var i = 0; i < 4; i++)
+          (
+            title: 'Post $i about the $subject',
+            html: '<p>The $subject and the garden, part $i.</p>',
+            words: 7,
+          ),
+      ],
+    );
+
+    Future<NewBlog?> find(Uri page) async {
+      visited.add(page.host);
+      return switch (page.host) {
+        'cats.example' => blogAbout('cat'),
+        'dogs.example' => blogAbout('dog'),
+        _ => throw const DiscoveryError('Found no feed.'),
+      };
+    }
+
+    Future<Library> rankedLibrary({
+      Store? store,
+      Lists lists = const Lists(),
+      DateTime Function() clock = DateTime.now,
+    }) async {
+      final library = Library(
+        store ?? storeWithHistory(ending: links),
+        modelFolder: model,
+        lists: lists,
+        clock: clock,
+        findBlog: find,
+      );
+      addTearDown(library.dispose);
+      await library.embedUnembedded();
+      await library.refitRanking();
+      return library;
+    }
+
+    setUp(() => visited = []);
+
+    List<String> titles(Library library) => [for (final blog in library.suggestions) blog.title];
+
+    test('from the links in posts you liked, one on what you like to read about', () async {
+      final library = await rankedLibrary();
+      await library.lookForSuggestions();
+      expect(visited, unorderedEquals(['cats.example', 'dogs.example', 'shop.example']));
+      expect(titles(library), ['All about cats'], reason: 'you pass over posts about dogs');
+      expect(library.suggestions.single.links.single.blogTitle, 'Blog 0');
+    });
+
+    test('once a day, and no site again the next', () async {
+      var time = DateTime.now();
+      final library = await rankedLibrary(clock: () => time);
+      await library.lookForSuggestions();
+      await library.lookForSuggestions();
+      expect(visited, hasLength(3));
+      time = time.add(const Duration(days: 1));
+      await library.lookForSuggestions();
+      expect(visited, hasLength(3));
+      time = time.add(SiteOutcome.found.lookAgainAfter);
+      await library.lookForSuggestions();
+      expect(visited.skip(3), ['cats.example']);
+    });
+
+    test('not one you turned down, nor one you unsubscribed from', () async {
+      final library = await rankedLibrary();
+      await library.lookForSuggestions();
+      library.dismissSuggestion(library.suggestions.single);
+      expect(library.suggestions, isEmpty);
+
+      library.unsubscribe(library.blogs.first.id);
+      expect(library.store.unwantedSites(), containsAll(['cats.example', 'blogs.example']));
+    });
+
+    test('turned off, no site is visited; turned on, they are at once', () async {
+      final library = await rankedLibrary(lists: const Lists(suggestions: false));
+      await library.lookForSuggestions();
+      expect(visited, isEmpty);
+      library.lists = const Lists();
+      await until(() => library.suggestions.isNotEmpty);
+      library.lists = const Lists(suggestions: false);
+      expect(library.suggestions, isEmpty);
+    });
+
+    test('turned off during a look and on again, the look is taken up again', () async {
+      final library = await rankedLibrary();
+      final looking = library.lookForSuggestions();
+      library.lists = const Lists(suggestions: false);
+      await looking;
+      expect(visited, isEmpty);
+      library.lists = const Lists();
+      await until(() => library.suggestions.isNotEmpty);
+    });
+
+    test('before the ranker has enough to go on, there are none', () async {
+      final library = await rankedLibrary(store: storeWithPosts(3));
+      await library.lookForSuggestions();
+      expect(visited, isEmpty);
+    });
+
+    test('closing during a look stops cleanly', () async {
+      final store = storeWithHistory(ending: links);
+      final library = Library(store, modelFolder: model, findBlog: find);
+      await library.embedUnembedded();
+      await library.refitRanking();
+      final looking = library.lookForSuggestions();
+      await until(() => visited.isNotEmpty);
+      library.dispose();
+      await looking;
+    });
   });
 
   group('as Larder starts', () {
