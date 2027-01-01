@@ -1,7 +1,7 @@
 /// A post in a list (Home, Blogs, a blog's page): its title, and under it how
 /// long ago it was posted and whether it is paywalled (on Home also the blog
-/// it is from, on a blog's page
-/// what the ranker expects of it); at the right edge, about how long it will
+/// it is from and why it is there, on a blog's page what the ranker expects of
+/// it); at the right edge, about how long it will
 /// take you to read. The two times are kept apart so neither reads as the
 /// other. A post you have opened is dimmed slightly and stays where it is.
 ///
@@ -24,6 +24,7 @@ class PostRow extends StatelessWidget {
     required this.onOpen,
     required this.onOpenBehind,
     this.from,
+    this.reason,
     this.note,
     this.minutesLabel = 'min read',
   });
@@ -32,6 +33,9 @@ class PostRow extends StatelessWidget {
 
   /// The blog's name, where the list mixes blogs.
   final String? from;
+
+  /// Why the post is in the list, in a few words, where the list chose it.
+  final String? reason;
 
   /// A faint line under the title (the predicted stars and why).
   final String? note;
@@ -77,7 +81,12 @@ class PostRow extends StatelessWidget {
                   Padding(
                     padding: const EdgeInsets.only(top: 2),
                     child: Text(
-                      [?from, ago(post.published), if (post.paywalled) 'paywalled'].join('  ·  '),
+                      [
+                        ?from,
+                        ago(post.published),
+                        if (post.paywalled) 'paywalled',
+                        ?reason,
+                      ].join('  ·  '),
                       style: look.type.small,
                     ),
                   ),

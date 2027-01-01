@@ -94,9 +94,13 @@ Future<Ranking?> _rankInBackground({
   ),
 );
 
+/// An order for Home: its posts' ids, and why each is there, by id, for those
+/// with a reason to give.
+typedef _HomeOrder = ({List<int> ids, Map<int, String> reasons});
+
 /// Draws Home's order on another isolate: every unread post is scored afresh
 /// under the drawn weights, too many to do between frames.
-Future<List<int>> _drawHomeInBackground(
+Future<List<HomePlace>> _drawHomeInBackground(
   Ranking ranking,
   List<PostFacts> posts,
   Map<int, Duration> ages,
@@ -111,6 +115,9 @@ Future<List<int>> _drawHomeInBackground(
   final candidates = ranking.homeCandidates(posts, ages, histories, postsPerWeek, random, now: now);
   return arrangeHome(candidates, levels, length: length);
 });
+
+/// The middle one of [numbers], of which there is at least one.
+double _median(Iterable<double> numbers) => (numbers.toList()..sort())[numbers.length ~/ 2];
 
 class Library extends ChangeNotifier {
   Library(
@@ -128,7 +135,7 @@ class Library extends ChangeNotifier {
     if (drawnAt != null && homeDay(drawnAt) == homeDay(clock())) {
       _hasTodaysList = true;
       _homeTakenAt = drawnAt;
-      _homeIds = store.homeOrder();
+      _homeOrder = (ids: store.homeOrder(), reasons: store.homeReasons());
     } else {
       _takeHomeOrder();
     }
@@ -157,7 +164,11 @@ class Library extends ChangeNotifier {
   /// open stays in its place, dimmed, until the order is taken again.
   List<Post> get home => _home;
   List<Post> _home = const [];
-  List<int> _homeIds = const [];
+  _HomeOrder _homeOrder = (ids: const [], reasons: const {});
+
+  /// Why [post] is on Home, or null if nothing stands out (or before the
+  /// ranker has enough to go on).
+  String? homeReasonFor(Post post) => _homeOrder.reasons[post.id];
 
   /// Goes up each time Home takes a new order, which it then shows from the
   /// top.
@@ -175,11 +186,12 @@ class Library extends ChangeNotifier {
   bool homeInUse = false;
 
   /// The order Home would have if it were not in use, or null if it has it.
-  List<int>? _nextHomeIds;
+  _HomeOrder? _nextHomeOrder;
 
   /// Whether the day's list waits to be shown on Home, with posts not there yet
   /// ([showNewPosts]).
-  bool get newPostsWaiting => _nextHomeIds?.any((id) => !_homeIds.contains(id)) ?? false;
+  bool get newPostsWaiting =>
+      _nextHomeOrder?.ids.any((id) => !_homeOrder.ids.contains(id)) ?? false;
 
   /// When Home's order was last taken.
   late DateTime _homeTakenAt;
@@ -666,7 +678,7 @@ class Library extends ChangeNotifier {
   /// [posts] newest first, but until the ranker's first fit is done, those it
   /// placed the last time Larder ran come before the rest, as they were then:
   /// Home opens as you left it.
-  List<int> _orderWithoutRanker(List<Post> posts, Map<int, Level> levels) {
+  _HomeOrder _orderWithoutRanker(List<Post> posts, Map<int, Level> levels) {
     final places = {
       if (!_triedRanking)
         for (final (place, id) in store.homeOrder().indexed) id: place,
@@ -679,7 +691,7 @@ class Library extends ChangeNotifier {
       for (final post in posts)
         if (!places.containsKey(post.id)) post,
     ]..sort((a, b) => b.published.compareTo(a.published));
-    return arrangeHome(
+    final arranged = arrangeHome(
       [
         for (final (place, post) in [...placed, ...others].indexed)
           HomeCandidate(
@@ -694,24 +706,30 @@ class Library extends ChangeNotifier {
       // In just this order.
       keptPerPlace: 1,
     );
+    return (
+      ids: [for (final place in arranged) place.id],
+      reasons: _triedRanking ? const {} : store.homeReasons(),
+    );
   }
 
-  /// Gives Home the order [ids], and keeps it if it is the day's list, for
+  /// Gives Home [order], and keeps it if it is the day's list, for
   /// when Larder next starts.
-  void _showOrder(List<int> ids, {required bool waitIfInUse}) {
-    if (_hasTodaysList) store.saveHomeOrder(ids, at: _homeTakenAt);
+  void _showOrder(_HomeOrder order, {required bool waitIfInUse}) {
+    if (_hasTodaysList) {
+      store.saveHomeOrder(order.ids, reasons: order.reasons, at: _homeTakenAt);
+    }
     if (waitIfInUse && homeInUse) {
-      _nextHomeIds = ids;
+      _nextHomeOrder = order;
       return;
     }
-    _nextHomeIds = null;
-    _homeIds = ids;
+    _nextHomeOrder = null;
+    _homeOrder = order;
     _homeOrderNumber++;
   }
 
   /// Gives Home the order that has been waiting, new posts and all.
   void showNewPosts() {
-    final next = _nextHomeIds;
+    final next = _nextHomeOrder;
     if (next == null) return;
     _showOrder(next, waitIfInUse: false);
     _reload();
@@ -728,19 +746,38 @@ class Library extends ChangeNotifier {
     final facts = store.postFacts(model: _modelName, ids: postIds);
     final histories = {for (final post in store.histories(ids: postIds)) post.postId: post};
     final ages = {for (final post in posts) post.id: now.difference(post.published)};
-    final ids = await _drawHomeInBackground(
+    final postsPerWeek = store.postsPerWeek(now: now);
+    final places = await _drawHomeInBackground(
       ranking,
       facts,
       ages,
       histories,
-      store.postsPerWeek(now: now),
+      postsPerWeek,
       levels,
       now,
       length: _lists.homeLength,
     );
     // A newer take may have finished first.
     if (_disposed || _homeTakenAt != now) return;
-    _showOrder(ids, waitIfInUse: waitIfInUse);
+    final factsOf = {for (final post in facts) post.id: post};
+    final usualPostsPerWeek = _median(postsPerWeek.values);
+    String? reasonFor(HomePlace place) {
+      final post = factsOf[place.id]!;
+      final prediction = ranking.predict(post);
+      return homeReason(
+        wonBy: place.wonBy,
+        prediction: prediction,
+        age: ages[post.id]!,
+        postsPerWeek: postsPerWeek[post.blogId]!,
+        usualPostsPerWeek: usualPostsPerWeek,
+        closest: _closestTo(prediction),
+      );
+    }
+
+    _showOrder((
+      ids: [for (final place in places) place.id],
+      reasons: {for (final place in places) place.id: ?reasonFor(place)},
+    ), waitIfInUse: waitIfInUse);
     _reload();
   }
 
@@ -753,18 +790,14 @@ class Library extends ChangeNotifier {
   String? noteFor(Post post) {
     final prediction = post.read ? null : predictionFor(post);
     if (prediction == null) return null;
-    return note(
-      prediction,
-      closest: switch (prediction.closest) {
-        final id? => _neighbour(id),
-        null => null,
-      },
-    );
+    return note(prediction, closest: _closestTo(prediction));
   }
 
-  Neighbour? _neighbour(int postId) {
-    final post = store.post(postId);
-    if (post == null) return null;
+  /// The judged post [prediction] leans on most, if there is one.
+  Neighbour? _closestTo(Prediction prediction) {
+    final postId = prediction.closest;
+    final post = postId == null ? null : store.post(postId);
+    if (postId == null || post == null) return null;
     final stars = store.rating(postId);
     return Neighbour(
       title: post.title,
@@ -1001,7 +1034,7 @@ class Library extends ChangeNotifier {
     _blogs = store.blogs();
     _latest = store.latestPosts(perBlog: postsPerBlogChoices.last);
     final now = clock();
-    _home = store.postsWithIds(_homeIds);
+    _home = store.postsWithIds(_homeOrder.ids);
     _started = store.startedPosts(since: now.subtract(continueLasts), through: readTimeThrough);
     _saved = store.savedPosts();
     notifyListeners();

@@ -285,13 +285,20 @@ how high the posts you actually opened sat in Home. The newest refit is always u
 not adopting one that scores worse is still to do. The history goes in a quiet Numbers page (like the
 journal's) for when you're curious, and stays out of sight otherwise.
 
-### Reasons (blog page)
+### Reasons
 
 For a demoted post, show the predicted stars and the term contributing most
 negatively, phrased in plain words: a series title, this blog's average, or the most
 similar post you skipped ("similar to *Links for October*, which you didn't open").
 Promoted posts can say the same in reverse ("similar to *Why is the human body so
 crap except for the liver?*, which you rated 4.5★").
+
+Home says why each post is there, with no stars: that its blog is pinned or is given a
+turn, or else what multiplied its claim most, over an average post's from a blog that
+posts as often as most. That is the term of the prediction that raised it most, or
+how much less often than most its blog posts. A post nothing raised is there
+because it is new, and says so. The reason is worked out and kept with the day's list,
+so it is why the post was placed, not what the ranker thinks since.
 
 ### Cold start
 

@@ -127,6 +127,8 @@ void main() {
     await until(() => library.home.firstOrNull?.blogTitle == 'Blog 0');
     expect(library.home.first.blogTitle, 'Blog 0');
 
+    expect(library.homeReasonFor(library.home.first), isNotNull);
+
     final unread = store.postsOf(store.blogs().first.id).first;
     expect(library.noteFor(unread), startsWith('≈ '));
     final read = store.postsOf(store.blogs().first.id).last;
@@ -214,6 +216,8 @@ void main() {
       await until(() => first.home.any((post) => post.title == 'Another cat'));
       final todays = home(first);
       expect(todays, hasLength(12));
+      final reasons = [for (final post in first.home) first.homeReasonFor(post)];
+      expect(reasons.nonNulls, isNotEmpty);
       first.markOpened(first.home.first);
       await first.refresh();
       expect(home(first), todays);
@@ -224,6 +228,7 @@ void main() {
       await until(() => again.ranking != null && !again.refreshing);
       await Future<void>.delayed(const Duration(milliseconds: 200));
       expect(home(again), todays);
+      expect([for (final post in again.home) again.homeReasonFor(post)], reasons);
       expect(again.home.first.read, isTrue);
     });
 

@@ -1,7 +1,7 @@
 /// Home: one short list a day of unread posts from every blog you follow, the
 /// one you are most likely to want first (see core/home.dart). Before the
 /// ranker has enough to go on, newest first. Each post says which blog it is
-/// from; clicking it reads it. A post you have opened stays where it is,
+/// from and why it is there; clicking it reads it. A post you have opened stays where it is,
 /// dimmed, until the next day, and the list says where it ends.
 ///
 /// It also notes which rows you have seen, and in which place (an
@@ -160,6 +160,7 @@ class _HomePageState extends State<HomePage> {
                     key: _rowKeys.putIfAbsent(post.id, GlobalKey.new),
                     post: post,
                     from: post.blogTitle,
+                    reason: library.homeReasonFor(post),
                     minutes: library.readTime.minutes(post),
                     onOpen: () => app.openPost(post),
                     onOpenBehind: () => app.openPost(post, inBackground: true),

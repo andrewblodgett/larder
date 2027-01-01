@@ -272,11 +272,12 @@ void main() {
     final [a, b] = store.postsOf(kept).map((post) => post.id).toList();
     final c = store.postsOf(gone).single.id;
     expect(store.homeDrawnAt(), isNull);
-    store.saveHomeOrder([b, c, a], at: now);
+    store.saveHomeOrder([b, c, a], reasons: {b: 'pinned', c: 'posts less than most'}, at: now);
     expect(store.homeOrder(), [b, c, a]);
     expect(store.homeDrawnAt()!.isAtSameMomentAs(now), isTrue);
     store.removeBlog(gone);
     expect(store.homeOrder(), [b, a]);
+    expect(store.homeReasons(), {b: 'pinned'});
     store.saveHomeOrder([c, a]);
     expect(store.homeOrder(), [a]);
   });

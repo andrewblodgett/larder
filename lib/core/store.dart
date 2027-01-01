@@ -20,7 +20,7 @@ import 'search.dart';
 import 'text.dart';
 
 /// Bumped whenever the schema changes; [Store] upgrades older files step by step.
-const schemaVersion = 10;
+const schemaVersion = 11;
 
 /// What came of looking at a post's page for the rest of its text.
 enum ArticleState {
@@ -364,6 +364,10 @@ class Store {
     _step(10, () {
       // When Home's order was drawn, as it holds for the day.
       _db.execute('ALTER TABLE home_order ADD COLUMN drawn_at INTEGER NOT NULL DEFAULT 0');
+    });
+    _step(11, () {
+      // Why each post is on Home, as shown under it (null: nothing to say).
+      _db.execute('ALTER TABLE home_order ADD COLUMN reason TEXT');
     });
   }
 
@@ -1037,24 +1041,33 @@ class Store {
   /// How many fits of each model are kept: there are several a day.
   static const fitsKept = 200;
 
-  /// Keeps [postIds] as Home's order, drawn [at] (or now), for the next start.
-  void saveHomeOrder(List<int> postIds, {DateTime? at}) => _inTransaction(() {
-    final drawnAt = (at ?? DateTime.now()).millisecondsSinceEpoch;
-    _db.execute('DELETE FROM home_order');
-    for (final (place, id) in postIds.indexed) {
-      // Only if it still exists: its blog may have gone as the order was drawn.
-      _db.execute(
-        'INSERT INTO home_order (post_id, place, drawn_at) SELECT id, ?, ? FROM posts WHERE id = ?',
-        [place, drawnAt, id],
-      );
-    }
-  });
+  /// Keeps [postIds] as Home's order, drawn [at] (or now), for the next start,
+  /// with the [reasons] they are there, by post id.
+  void saveHomeOrder(List<int> postIds, {Map<int, String> reasons = const {}, DateTime? at}) =>
+      _inTransaction(() {
+        final drawnAt = (at ?? DateTime.now()).millisecondsSinceEpoch;
+        _db.execute('DELETE FROM home_order');
+        for (final (place, id) in postIds.indexed) {
+          // Only if it still exists: its blog may have gone as the order was drawn.
+          _db.execute(
+            'INSERT INTO home_order (post_id, place, drawn_at, reason) '
+            'SELECT id, ?, ?, ? FROM posts WHERE id = ?',
+            [place, drawnAt, reasons[id], id],
+          );
+        }
+      });
 
   /// Home's order as last saved, less posts since removed.
   List<int> homeOrder() => [
     for (final row in _db.select('SELECT post_id FROM home_order ORDER BY place'))
       row['post_id'] as int,
   ];
+
+  /// Why posts are in Home's order as last saved, by post id.
+  Map<int, String> homeReasons() => {
+    for (final row in _db.select('SELECT post_id, reason FROM home_order WHERE reason NOT NULL'))
+      row['post_id'] as int: row['reason'] as String,
+  };
 
   /// When the order last saved was drawn, or null if there is none.
   DateTime? homeDrawnAt() => switch (_db.select('SELECT drawn_at FROM home_order LIMIT 1')) {

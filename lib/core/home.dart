@@ -45,6 +45,13 @@ DateTime homeDay(DateTime time) {
   return DateTime(local.year, local.month, local.day - yesterday);
 }
 
+/// What won a post its place on Home: its blog's pin, its claim, or its blog's
+/// turn to be tried (see [homeTriesOneIn]).
+enum WonBy { pin, claim, turn }
+
+/// A place on Home: the post that has it, by id, and what won it.
+typedef HomePlace = ({int id, WonBy wonBy});
+
 /// What Home needs to know to place a post.
 class HomeCandidate {
   const HomeCandidate({
@@ -70,12 +77,12 @@ class HomeCandidate {
   final bool passesQuietBar;
 }
 
-/// The ids of Home's posts in order, at most [length] of [candidates], given
+/// Home's posts in order, at most [length] of [candidates], given
 /// each blog's level by id. Each place goes to the best claim left, after each
 /// blog's claims shrink to [keptPerPlace] for each place it has already.
 /// Pinned blogs get the first places, but no more than half of them while other
 /// blogs have posts to fill the rest. The last places are tries (see [_tries]).
-List<int> arrangeHome(
+List<HomePlace> arrangeHome(
   List<HomeCandidate> candidates,
   Map<int, Level> levels, {
   required int length,
@@ -88,10 +95,12 @@ List<int> arrangeHome(
   final home = _HomeList(shown, levels, pinnedPlaces: length ~/ 2, keptPerPlace: keptPerPlace);
   final tryPlaces = length ~/ homeTriesOneIn;
   home.fillTo(length - tryPlaces);
-  _tries(shown, home.blogs).take(tryPlaces).forEach(home.add);
+  for (final post in _tries(shown, home.blogs).take(tryPlaces)) {
+    home.add(post, WonBy.turn);
+  }
   // For when there is too little to try.
   home.fillTo(length);
-  return [for (final post in home.posts) post.id];
+  return home.places;
 }
 
 /// Home as it is filled, one place at a time.
@@ -110,6 +119,7 @@ class _HomeList {
   final double keptPerPlace;
 
   final posts = <HomeCandidate>[];
+  final places = <HomePlace>[];
   final Set<HomeCandidate> _waiting;
 
   /// How many places each blog has.
@@ -117,9 +127,10 @@ class _HomeList {
 
   Iterable<int> get blogs => _taken.keys;
 
-  void add(HomeCandidate post) {
+  void add(HomeCandidate post, WonBy wonBy) {
     _waiting.remove(post);
     posts.add(post);
+    places.add((id: post.id, wonBy: wonBy));
     _taken[post.blogId] = (_taken[post.blogId] ?? 0) + 1;
   }
 
@@ -129,7 +140,8 @@ class _HomeList {
   void fillTo(int length) {
     while (_waiting.isNotEmpty && posts.length < length) {
       final runBlog = _runBlog;
-      add(_best(_waiting.where((post) => post.blogId != runBlog)) ?? _best(_waiting)!);
+      final next = _best(_waiting.where((post) => post.blogId != runBlog)) ?? _best(_waiting)!;
+      add(next, _isPinned(next) ? WonBy.pin : WonBy.claim);
     }
   }
 

@@ -180,6 +180,52 @@ void main() {
       expect(note(prediction(0.8, {Term.blog: 0.01})), '≈ 4★');
     });
 
+    group('on Home', () {
+      String? why(
+        Map<Term, double> terms, {
+        WonBy wonBy = WonBy.claim,
+        double postsPerWeek = 7,
+        Duration age = const Duration(days: 5),
+        Neighbour? closest,
+      }) => homeReason(
+        wonBy: wonBy,
+        prediction: prediction(0.4, terms),
+        age: age,
+        postsPerWeek: postsPerWeek,
+        usualPostsPerWeek: 7,
+        closest: closest,
+      );
+
+      test('a pin or a turn, whatever the ranker expects', () {
+        expect(why({Term.blog: 0.2}, wonBy: WonBy.pin), 'pinned');
+        expect(why({Term.blog: 0.2}, wonBy: WonBy.turn), 'giving this blog a turn');
+      });
+
+      test('what raised the claim most: a part of the prediction, or posting less', () {
+        const monthly = 0.25;
+        expect(why({Term.topic: 0.2, Term.blog: 0.1}), 'on topics you read');
+        // 0.4 is 1.1 times what it would be without the blog's part; posting
+        // monthly, against daily, is worth 1.6 times.
+        expect(why({Term.blog: 0.04}, postsPerWeek: monthly), 'posts less than most');
+        expect(why({Term.blog: 0.3}, postsPerWeek: monthly), 'you read this blog more than most');
+      });
+
+      test('like a post you read or rated well, but never like one you passed over', () {
+        Neighbour neighbour(ValueSource source, [double? stars]) =>
+            Neighbour(title: 'Links', source: source, stars: stars);
+        String? like(Neighbour closest) => why({Term.similar: 0.2}, closest: closest);
+        expect(like(neighbour(ValueSource.read)), 'like a post you read');
+        expect(like(neighbour(ValueSource.rated, 4.5)), 'like a post you rated 4½★');
+        expect(like(neighbour(ValueSource.rated, 1)), 'on topics you read');
+        expect(like(neighbour(ValueSource.skipped)), 'on topics you read');
+      });
+
+      test('nothing raised it: that it is new, if it is', () {
+        expect(why({Term.blog: -0.2}, age: const Duration(hours: 3)), "because it's new");
+        expect(why({Term.blog: -0.2}), isNull);
+      });
+    });
+
     test('a similar post is named, with what you did with it', () {
       expect(
         reason(
