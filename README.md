@@ -74,8 +74,9 @@ length you read", "a series you read", "posts less than most", or, when nothing 
 on the list.
 
 The thumbs down at the end of a row says a post does not interest you. Larder learns
-from it at once, then gives its place to the next best post. It counts as much as
-passing over ten posts, and mostly against posts like it, not against its whole blog.
+from it at once, then gives its place to the next best post. It counts several
+times as much as passing the post over, and mostly against posts like it, not against
+its whole blog.
 The post is still on Blogs, and if you read or rate it after all, that counts instead.
 
 Blogs shows every blog you follow with its three newest posts, pinned blogs
