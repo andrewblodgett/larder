@@ -166,6 +166,8 @@ class _PlainFieldState extends State<PlainField>
                     builder: (context, _) => widget.controller.text.isEmpty
                         ? Text(
                             hint,
+                            // No taller than the field it is in.
+                            maxLines: _maxLines,
                             textAlign: widget.textAlign,
                             style:
                                 widget.hintStyle ?? widget.style.copyWith(color: look.colors.faint),

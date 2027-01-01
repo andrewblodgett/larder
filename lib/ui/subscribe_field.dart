@@ -127,10 +127,7 @@ class _SubscribeFieldState extends State<SubscribeField> {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (widget.open) ...[
-            _field(Look.of(context).on(Surface.panel)),
-            const SizedBox(width: 10),
-          ],
+          if (widget.open) ...[_field(context), const SizedBox(width: 10)],
           if (widget.showLink)
             TextLink(
               'Subscribe',
@@ -142,58 +139,26 @@ class _SubscribeFieldState extends State<SubscribeField> {
     );
   }
 
-  Widget _field(Look look) {
-    final colors = look.colors;
-    return SizedBox(
+  Widget _field(BuildContext context) => Focus(
+    onKeyEvent: (node, event) {
+      if (event is KeyDownEvent && event.logicalKey == LogicalKeyboardKey.escape) {
+        _app.subscribeFocus.unfocus();
+        _app.dismissSubscribeNote();
+        return KeyEventResult.handled;
+      }
+      return KeyEventResult.ignored;
+    },
+    child: BoxedField(
+      controller: _controller,
+      focusNode: _app.subscribeFocus,
       width: 240,
-      // A panel, so that on glass the hint is still quieter than what you type.
-      child: Panel(
-        rounded: false,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            border: Border(bottom: BorderSide(color: colors.rule)),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(4, 0, 4, 2),
-            child: Focus(
-              onKeyEvent: (node, event) {
-                if (event is KeyDownEvent && event.logicalKey == LogicalKeyboardKey.escape) {
-                  _app.subscribeFocus.unfocus();
-                  _app.dismissSubscribeNote();
-                  return KeyEventResult.handled;
-                }
-                return KeyEventResult.ignored;
-              },
-              child: Stack(
-                children: [
-                  if (_controller.text.isEmpty)
-                    IgnorePointer(
-                      child: Text(
-                        'Paste any page of a blog…',
-                        maxLines: 1,
-                        overflow: TextOverflow.clip,
-                        style: look.type.text.copyWith(color: colors.faint),
-                      ),
-                    ),
-                  EditableText(
-                    controller: _controller,
-                    focusNode: _app.subscribeFocus,
-                    style: look.type.text,
-                    cursorColor: colors.ink,
-                    backgroundCursorColor: colors.faint,
-                    selectionColor: colors.mark,
-                    maxLines: 1,
-                    onChanged: (_) => setState(() {}),
-                    onSubmitted: (_) => _submit(),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
+      // The size of the words beside it, whether or not the window is in front.
+      style: Look.of(context).type.text
+          .copyWith(fontSize: TitleBarStyle.maybeOf(context)?.text.fontSize),
+      hint: 'Paste any page of a blog…',
+      onSubmitted: (_) => _submit(),
+    ),
+  );
 }
 
 /// The note under the bar, at its right edge, below the field.
