@@ -242,6 +242,69 @@ void main() {
     });
   });
 
+  group('days passed over', () {
+    DateTime at({int day = 0, int hour = 0}) => _seen.add(Duration(days: day, hours: hour));
+
+    PostHistory shown(
+      List<DateTime> times, {
+      int place = 0,
+      DateTime? firstOpen,
+      DateTime? firstQueued,
+      bool saved = false,
+    }) => PostHistory(
+      postId: 1,
+      blogId: 1,
+      title: '',
+      published: _seen,
+      firstSeen: _seen,
+      words: 1000,
+      counts: ContentCounts.none,
+      firstOpen: firstOpen,
+      firstQueued: firstQueued,
+      saved: saved,
+      depth: 0,
+      activeTime: Duration.zero,
+      stars: null,
+      impressions: [for (final time in times) (place: place, at: time)],
+    );
+
+    double passedOver(
+      PostHistory post, {
+      Examination examination = Examination.even,
+      int day = 9,
+    }) => daysPassedOver(post, examination, at(day: day));
+
+    test('each day counts once, however often you came back to Home', () {
+      expect(passedOver(shown([])), 0);
+      expect(passedOver(shown([at(), at(hour: 2), at(hour: 5)])), 1);
+      expect(passedOver(shown([at(), at(day: 1), at(day: 2), at(day: 2, hour: 3)])), 3);
+    });
+
+    test('a showing counts only once it is a day old', () {
+      final post = shown([at(), at(day: 1, hour: 1)]);
+      expect(passedOver(post, day: 0), 0);
+      expect(passedOver(post, day: 1), 1);
+      expect(passedOver(post, day: 2), 1);
+      expect(passedOver(post, day: 3), 2);
+    });
+
+    test('a row you seldom look at counts for less', () {
+      const examination = Examination([1, 1, 1, 1, 1, 1, 1, 0.5]);
+      expect(passedOver(shown([at()], place: 30), examination: examination), 0.5);
+      // Shown twice in a day: the chance you looked either time.
+      expect(passedOver(shown([at(), at(hour: 2)], place: 30), examination: examination), 0.75);
+    });
+
+    test('a post you picked or saved was not passed over, though until then it was', () {
+      final times = [at(), at(day: 1)];
+      expect(passedOver(shown(times, saved: true)), 0);
+      expect(passedOver(shown(times, firstQueued: at(day: 4))), 0);
+      final opened = shown(times, firstOpen: at(day: 4));
+      expect(passedOver(opened), 0);
+      expect(passedOver(opened, day: 3), 2);
+    });
+  });
+
   test('eagerness counts from seeing the post to picking it, not to getting round to it', () {
     final b = Behaviour.of(
       history(wait: const Duration(days: 6), queuedAfter: Duration.zero, minutes: 3, shownAt: [0]),

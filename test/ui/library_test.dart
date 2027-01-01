@@ -132,6 +132,35 @@ void main() {
     expect(library.noteFor(read), isNull);
   });
 
+  test('a post you keep passing over sinks on Home', () async {
+    final store = storeWithHistory();
+    final liked = store.blogs().firstWhere((blog) => blog.title == 'Blog 0');
+    final ignored = store.postsOf(liked.id).first;
+    final now = DateTime.now();
+    for (var daysAgo = 12; daysAgo > 1; daysAgo--) {
+      store.recordImpression(ignored.id, 0, at: now.subtract(Duration(days: daysAgo)));
+    }
+    // Worded like it, so expected to be as good, but ten days older: below it
+    // if not for those days.
+    store.savePosts(liked.id, [
+      ParsedPost(
+        guid: 'never shown',
+        title: 'Post 0-25 about the cat',
+        url: null,
+        published: ignored.published.subtract(const Duration(days: 10)),
+        html: '<p>The cat and the garden, part 25.</p>',
+      ),
+    ], now: now);
+    final library = Library(store, modelFolder: model);
+    addTearDown(library.dispose);
+    await library.embedUnembedded();
+    await library.refitRanking();
+    await until(() => store.homeOrder().isNotEmpty);
+
+    final titles = [for (final post in library.home) post.title];
+    expect(titles, containsAllInOrder(['Post 0-25 about the cat', ignored.title]));
+  });
+
   group('as Larder starts', () {
     late FakeWeb web;
     late Store store;

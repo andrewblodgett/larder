@@ -53,11 +53,12 @@ link to the comments) after it. Links to PDFs, videos and other pages without
 an article stay links.
 
 Home is one list of the posts you have not read from the last two months, the
-ones Larder expects you to like most first, fading with a post's age. Until it
-has enough of your reading to go on, the newest come first. No more than two in
-a row come from one blog. The order holds still while you look at it: it is set
-when the app has caught up after opening, and again when you come back to Home
-after an hour.
+ones Larder expects you to like most first, fading with a post's age. A post you
+keep passing over sinks: each day you see it there and leave it takes 30% off
+its claim to a place. Until Larder has enough of your reading to go on, the
+newest come first. No more than two in a row come from one blog. The order holds
+still while you look at it: it is set when the app has caught up after opening,
+and again when you come back to Home after an hour.
 
 Blogs shows every blog you follow with its three newest posts, pinned blogs
 first, then the one that posted last. A post you have read is dimmed slightly

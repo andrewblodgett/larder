@@ -103,9 +103,16 @@ Future<List<int>> _drawHomeInBackground(
   Ranking ranking,
   List<PostFacts> posts,
   Map<int, Duration> ages,
+  Map<int, PostHistory> histories,
   Map<int, Level> levels,
   int seed,
-) => Isolate.run(() => arrangeHome(ranking.homeCandidates(posts, ages, math.Random(seed)), levels));
+  DateTime now,
+) => Isolate.run(
+  () => arrangeHome(
+    ranking.homeCandidates(posts, ages, histories, math.Random(seed), now: now),
+    levels,
+  ),
+);
 
 class Library extends ChangeNotifier {
   Library(this.store, {Fetcher? fetcher, this.modelFolder})
@@ -692,9 +699,19 @@ class Library extends ChangeNotifier {
     DateTime now, {
     required bool waitIfInUse,
   }) async {
-    final facts = store.postFacts(model: _modelName, ids: [for (final post in posts) post.id]);
+    final postIds = [for (final post in posts) post.id];
+    final facts = store.postFacts(model: _modelName, ids: postIds);
+    final histories = {for (final post in store.histories(ids: postIds)) post.postId: post};
     final ages = {for (final post in posts) post.id: now.difference(post.published)};
-    final ids = await _drawHomeInBackground(ranking, facts, ages, levels, _homeSeed);
+    final ids = await _drawHomeInBackground(
+      ranking,
+      facts,
+      ages,
+      histories,
+      levels,
+      _homeSeed,
+      now,
+    );
     // A newer take may have finished first.
     if (_disposed || _homeTakenAt != now) return;
     store.saveHomeOrder(ids);

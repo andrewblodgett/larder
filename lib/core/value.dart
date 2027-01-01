@@ -245,6 +245,10 @@ class Examination {
     return _byBand[band];
   }
 
+  /// The chance you looked at a row at least once, shown in each of [places].
+  double chanceLooked(Iterable<int> places) =>
+      1 - places.fold(1.0, (missed, place) => missed * (1 - at(place)));
+
   static Examination fit(List<PostHistory> history) {
     final shown = List<double>.filled(_bandStarts.length, 0);
     final opened = List<double>.filled(_bandStarts.length, 0);
@@ -347,13 +351,26 @@ LatentValue? _read(
 LatentValue? _skipped(PostHistory post, Examination examination, DateTime now) {
   if (post.firstPicked != null || post.saved || post.impressions.isEmpty) return null;
   if (!_hasSettled(post.impressions.first.at, now)) return null;
-  // The chance you looked at least once, over every time it was shown.
-  var missed = 1.0;
-  for (final impression in post.impressions) {
-    missed *= 1 - examination.at(impression.place);
-  }
-  final looked = 1 - missed;
+  final looked = examination.chanceLooked([for (final shown in post.impressions) shown.place]);
   return looked > 0 ? _value(post, 0, skipVariance / looked, ValueSource.skipped) : null;
+}
+
+/// On how many days you had passed [post] over by [now]: for each day its row
+/// was shown on Home, the chance you looked at it. Days rather than showings,
+/// so checking Home every hour does not count as eight refusals by evening.
+/// None for a post you had picked or that is saved, and a showing counts only
+/// once it has settled ([settlesAfter]).
+double daysPassedOver(PostHistory post, Examination examination, DateTime now) {
+  final pickedAt = post.firstPicked;
+  final picked = pickedAt != null && !pickedAt.isAfter(now);
+  if (picked || post.saved) return 0;
+  final placesByDay = <int, List<int>>{};
+  for (final shown in post.impressions) {
+    if (!_hasSettled(shown.at, now)) continue;
+    final day = shown.at.difference(post.impressions.first.at).inDays;
+    (placesByDay[day] ??= []).add(shown.place);
+  }
+  return placesByDay.values.fold(0, (days, places) => days + examination.chanceLooked(places));
 }
 
 bool _hasSettled(DateTime since, DateTime now) => now.difference(since) >= settlesAfter;

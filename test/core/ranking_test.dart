@@ -84,14 +84,17 @@ void main() {
       // The mean of many draws: one draw is noisy by design.
       final claims = [
         for (var seed = 0; seed < 200; seed++)
-          ranking.homeCandidates([post], {post.id: age}, math.Random(seed)).single.claim,
+          ranking
+              .homeCandidates([post], {post.id: age}, const {}, math.Random(seed), now: _now)
+              .single
+              .claim,
       ];
       return HomeCandidate(
         id: post.id,
         blogId: blog,
         claim: claims.reduce((a, b) => a + b) / claims.length,
         passesQuietBar: ranking
-            .homeCandidates([post], {post.id: age}, math.Random(0))
+            .homeCandidates([post], {post.id: age}, const {}, math.Random(0), now: _now)
             .single
             .passesQuietBar,
       );
@@ -103,6 +106,38 @@ void main() {
     // Only blog 0's post is good enough to come through from a Quiet blog.
     expect(candidate(0).passesQuietBar, isTrue);
     expect(candidate(2).passesQuietBar, isFalse);
+  });
+
+  test('Home: a post loses some of its claim each day you pass it over', () {
+    final post = world.fresh.first;
+    double claim({required int daysShown}) {
+      final firstShown = _now.subtract(const Duration(days: 20));
+      final history = PostHistory(
+        postId: post.id,
+        blogId: post.blogId,
+        title: post.title,
+        published: firstShown,
+        firstSeen: firstShown,
+        words: post.words,
+        counts: ContentCounts.none,
+        firstOpen: null,
+        depth: 0,
+        activeTime: Duration.zero,
+        stars: null,
+        impressions: [
+          for (var day = 0; day < daysShown; day++)
+            (place: 0, at: firstShown.add(Duration(days: day))),
+        ],
+      );
+      return ranking
+          .homeCandidates([post], const {}, {post.id: history}, math.Random(0), now: _now)
+          .single
+          .claim;
+    }
+
+    final fresh = claim(daysShown: 0);
+    expect(claim(daysShown: 1), closeTo(fresh * keptPerDayPassedOver, 1e-9));
+    expect(claim(daysShown: 3), closeTo(fresh * math.pow(keptPerDayPassedOver, 3), 1e-9));
   });
 
   group('reasons', () {

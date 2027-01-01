@@ -249,6 +249,17 @@ A blog gets to the top by having one good recent post, not by posting a lot.
 τ_home is picked from a short grid by replaying past sessions: which value would
 have ranked the blogs you actually opened highest.
 
+As built, Home orders posts, not blogs, and a post's claim also shrinks for each
+day you passed it over there:
+
+claim(post) = ŷ · exp(−age / τ_home) · 0.7^(days passed over)
+
+A day counts by the chance you looked at the row (the click-through rates by
+place above), however often you came back that day, and only once it is a day
+old. Posts you picked or saved are not passed over. The ranker alone cannot do
+this: it learns from a skip once, so a post ignored ten times kept its place.
+The replay that picks τ_home uses the same claim, as it stood at each showing.
+
 ### Keeping the tuning honest
 
 Every refit is scored on held-out data, the most recent two weeks of posts, before
@@ -428,8 +439,8 @@ link resolves, and every footnote reference finds its footnote.
      otherwise. Fewer than 10 held-out posts settle nothing. Every fit, with its report, goes in the fits table; the Numbers
      page to show them is left for later.
    - τ_home is chosen from 1 to 90 days by how well a post's claim (value ×
-     exp(−age/τ)) when shown on Home separated the rows you opened from those you
-     passed over. It stays at 7 days until 20 of each have been shown, and moves
+     exp(−age/τ), less the days passed over) when shown on Home separated the
+     rows you opened from those you passed over. It stays at 7 days until 20 of each have been shown, and moves
      only for an area under the curve better by 0.02. A blog's score counts only unread posts.
    - Cold start: at least 50 posts with a value, 10 of them opened.
    - Quiet blogs come through with a post predicted at least 4★, and Home shows

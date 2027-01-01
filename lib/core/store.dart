@@ -883,12 +883,15 @@ class Store {
       ),
   ];
 
-  /// Everything you did with each post you did anything with: what the ranker
-  /// learns from (PLAN.md §5).
-  List<PostHistory> histories() {
+  /// Everything you did with each post you did anything with, of every post or
+  /// those in [ids]: what the ranker learns from (PLAN.md §5).
+  List<PostHistory> histories({Iterable<int>? ids}) {
+    if (ids != null && ids.isEmpty) return const [];
+    // Ids are ints, so joining them into the query is safe.
+    final amongIds = ids == null ? '' : 'AND events.post_id IN (${ids.join(',')})';
     final impressions = <int, List<({int place, DateTime at})>>{};
     for (final row in _db.select(
-      "SELECT post_id, value, at FROM events WHERE kind = 'impression' ORDER BY at",
+      "SELECT post_id, value, at FROM events WHERE kind = 'impression' $amongIds ORDER BY at",
     )) {
       (impressions[row['post_id'] as int] ??= []).add((
         place: (row['value'] as num).round(),
@@ -907,7 +910,7 @@ class Store {
                  AS last_reading,
                MAX(CASE WHEN events.kind = 'depth' THEN events.value END) AS depth,
                SUM(CASE WHEN events.kind = 'dwell' THEN events.value END) AS seconds
-        FROM posts JOIN events ON events.post_id = posts.id
+        FROM posts JOIN events ON events.post_id = posts.id $amongIds
         LEFT JOIN ratings ON ratings.post_id = posts.id
         GROUP BY posts.id
       '''))

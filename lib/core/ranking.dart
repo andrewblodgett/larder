@@ -16,10 +16,19 @@ import 'value.dart';
 /// this many stars.
 const quietBar = 4.0;
 
+/// How much of its claim on Home's order a post keeps for each day you passed
+/// it over there. Once costs about as much as being two and a half days older,
+/// as you may only have been short of time; after a week of it, a twelfth is
+/// left. 1 would leave ignored posts where they are.
+const keptPerDayPassedOver = 0.7;
+
 class Ranking {
-  Ranking(this.ranker, this.homeTau, this.report, this.predictions);
+  Ranking(this.ranker, this.examination, this.homeTau, this.report, this.predictions);
 
   final Ranker ranker;
+
+  /// How likely you are to look at each place on Home.
+  final Examination examination;
 
   /// How fast a post's claim on Home's order fades with age.
   final Duration homeTau;
@@ -50,11 +59,11 @@ class Ranking {
     Prediction predict(int id) =>
         predictions.putIfAbsent(id, () => fitted.ranker.predict(facts[id]!));
 
-    final homeTau = _chooseHomeTau(history, facts, predict);
+    final homeTau = _chooseHomeTau(history, facts, examination, predict);
     for (final id in candidates) {
       if (facts.containsKey(id)) predict(id);
     }
-    return Ranking(fitted.ranker, homeTau.tau, {
+    return Ranking(fitted.ranker, examination, homeTau.tau, {
       ...fitted.report,
       'behaviour': behaviour.toJson(),
       'examination': examination.toJson(),
@@ -66,9 +75,12 @@ class Ranking {
   Prediction predict(PostFacts post) =>
       predictions.putIfAbsent(post.id, () => ranker.predict(post));
 
-  /// A post's claim on Home's order: its predicted value, fading with age.
-  static double _claim(double value, Duration age, Duration tau) =>
-      value.clamp(0.01, 1.0) * math.exp(-math.max(0, age.inMinutes) / tau.inMinutes);
+  /// A post's claim on Home's order: its predicted value, fading with age and
+  /// with each day you passed it over.
+  static double _claim(double value, Duration age, double passedOver, Duration tau) =>
+      value.clamp(0.01, 1.0) *
+      math.exp(-math.max(0, age.inMinutes) / tau.inMinutes) *
+      math.pow(keptPerDayPassedOver, passedOver);
 
   /// τ_home before enough showings say otherwise.
   static const _usualHomeTau = Duration(days: 7);
@@ -90,6 +102,7 @@ class Ranking {
   static ({Duration tau, double? score}) _chooseHomeTau(
     List<PostHistory> history,
     Map<int, PostFacts> facts,
+    Examination examination,
     Prediction Function(int) predict,
   ) {
     final shown = [
@@ -97,27 +110,29 @@ class Ranking {
         if (facts.containsKey(post.postId))
           for (final showing in post.showings)
             (
-              post: post.postId,
+              post: post,
               at: showing.at,
               age: showing.at.difference(post.published),
               picked: showing.picked,
             ),
     ]..sort((a, b) => b.at.compareTo(a.at));
-    final recent = shown.take(_recentShowings);
-    final picked = [
-      for (final s in recent)
-        if (s.picked) (value: predict(s.post).mean, age: s.age),
+    final recent = [
+      for (final s in shown.take(_recentShowings))
+        (
+          value: predict(s.post.postId).mean,
+          age: s.age,
+          passedOver: daysPassedOver(s.post, examination, s.at),
+          picked: s.picked,
+        ),
     ];
-    final passed = [
-      for (final s in recent)
-        if (!s.picked) (value: predict(s.post).mean, age: s.age),
-    ];
+    final picked = recent.where((s) => s.picked).toList();
+    final passed = recent.where((s) => !s.picked).toList();
     if (picked.length < _minimumShowings || passed.length < _minimumShowings) {
       return (tau: _usualHomeTau, score: null);
     }
     double scoreOf(Duration tau) => areaUnderCurve(
-      [for (final s in picked) _claim(s.value, s.age, tau)],
-      [for (final s in passed) _claim(s.value, s.age, tau)],
+      [for (final s in picked) _claim(s.value, s.age, s.passedOver, tau)],
+      [for (final s in passed) _claim(s.value, s.age, s.passedOver, tau)],
     );
     final usual = scoreOf(_usualHomeTau);
     var best = (tau: _usualHomeTau, score: usual);
@@ -132,21 +147,34 @@ class Ranking {
   /// Home's candidates: each of [posts] (unread) with its claim under one
   /// draw from the posterior, so posts the ranker is unsure of get their
   /// turn rather than the same ones leading every time (Thompson sampling),
-  /// faded by its age in [ages]. A post can come through from a Quiet blog
-  /// if its expected value, not the draw, reaches [quietBar].
+  /// faded by its age in [ages] and by the days you passed it over, as its
+  /// entry in [histories] tells (none for a post never shown). A post can
+  /// come through from a Quiet blog if its expected value, not the draw,
+  /// reaches [quietBar].
   List<HomeCandidate> homeCandidates(
     List<PostFacts> posts,
     Map<int, Duration> ages,
-    math.Random random,
-  ) {
+    Map<int, PostHistory> histories,
+    math.Random random, {
+    required DateTime now,
+  }) {
     final weights = ranker.sampleWeights(random);
     final bar = starsToValue(quietBar);
+    double passedOver(int id) => switch (histories[id]) {
+      final history? => daysPassedOver(history, examination, now),
+      null => 0,
+    };
     return [
       for (final post in posts)
         HomeCandidate(
           id: post.id,
           blogId: post.blogId,
-          claim: _claim(ranker.scoreWith(weights, post), ages[post.id] ?? Duration.zero, homeTau),
+          claim: _claim(
+            ranker.scoreWith(weights, post),
+            ages[post.id] ?? Duration.zero,
+            passedOver(post.id),
+            homeTau,
+          ),
           passesQuietBar: predict(post).mean >= bar,
         ),
     ];

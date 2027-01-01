@@ -2,11 +2,12 @@
 /// likely to want first.
 ///
 /// A post's place comes from its claim: what the ranker expects of it, faded
-/// by its age (lib/core/ranking.dart), or before the ranker has enough to go
-/// on (PLAN.md §5, "Cold start") simply how new it is. Posts from Pinned blogs
-/// come first. Quiet blogs are left off, except for a post the ranker is sure
-/// you will like. No more than [homeRun] posts in a row come from one blog,
-/// so one prolific blog cannot fill the screen.
+/// by its age and by each day you passed it over (lib/core/ranking.dart), or
+/// before the ranker has enough to go on (PLAN.md §5, "Cold start") simply how
+/// new it is. Posts from Pinned blogs come first. Quiet blogs are left off,
+/// except for a post the ranker is sure you will like. No more than [homeRun]
+/// posts in a row come from one blog, so one prolific blog cannot fill the
+/// screen.
 ///
 /// The order is taken at a moment and then held (PLAN.md §1, guard 2): a post
 /// that arrives while you are looking at Home does not push the rest down

@@ -329,6 +329,11 @@ void main() {
     expect(hb.firstOpen, isNull);
     expect(hb.stars, isNull);
     expect(hb.activeTime, Duration.zero);
+
+    final onlyB = store.histories(ids: [b.id]).single;
+    expect(onlyB.postId, b.id);
+    expect(onlyB.impressions, hb.impressions);
+    expect(store.histories(ids: const []), isEmpty);
   });
 
   test('histories say what was put aside: in a tab behind, or saved', () {
