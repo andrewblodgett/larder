@@ -84,6 +84,19 @@ void main() {
     expect(BehaviourModel.fit(few, _readTime), same(BehaviourModel.prior));
   });
 
+  test('before any ratings, finishing a post says it was fine, not that you loved it', () {
+    final t = expectedMinutes(1000);
+    double stars({required double depth, required double minutes, Duration wait = Duration.zero}) =>
+        valueToStars(valuesOf([history(wait: wait, depth: depth, minutes: minutes)]).single.value);
+
+    expect(stars(depth: 1, minutes: t), 3);
+    expect(stars(depth: 0.5, minutes: t / 2), 1.5);
+    expect(stars(depth: 0.2, minutes: t / 5), 1);
+    // Neither lingering over it nor opening it at once makes it a favorite.
+    expect(stars(depth: 1, minutes: t * 3), 3);
+    expect(stars(depth: 1, minutes: t, wait: const Duration(days: 6)), 3);
+  });
+
   test('recovers how reading predicts ratings, and the time scale', () {
     final random = math.Random(5);
     final t = expectedMinutes(1000);

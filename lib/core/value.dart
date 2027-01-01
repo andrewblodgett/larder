@@ -50,10 +50,10 @@ const settlesAfter = Duration(days: 1);
 const _shortestReading = Duration(seconds: 30);
 
 /// How unsure not opening a post leaves its value, if you surely looked at its
-/// row: twice reading's variance before any ratings, since people leave good
+/// row: as unsure as reading does before any ratings, since people leave good
 /// posts too, for want of time. It does not shrink as ratings show what your
 /// reading means: they say nothing about posts you did not open.
-const skipVariance = 2 * 0.25 * 0.25;
+const skipVariance = 0.125;
 
 /// Stars to the 0 to 1 scale: half a star is 0, five stars is 1.
 double starsToValue(double stars) => (stars - 0.5) / 4.5;
@@ -98,13 +98,16 @@ class BehaviourModel {
     required this.rated,
   });
 
-  /// Before enough ratings: completion counts most, then time spent, then
-  /// eagerness. σ_ẽ = 0.25 says reading alone places a post to within about a
-  /// star either way.
+  /// Before enough ratings: only completion counts, and a post read to the end
+  /// was fine (3 stars), not loved; that takes your rating. Time spent and
+  /// eagerness say how well a post held your attention, which is not how glad
+  /// you were to have read it, so they start at nothing and count only as far
+  /// as your ratings come to bear them out. The variance says reading alone
+  /// places a post to within about a star and a half either way.
   static const prior = BehaviourModel(
-    weights: [0, 0.45, 0.35, 0.20],
+    weights: [0, 0.55, 0, 0],
     tau: Duration(days: 3),
-    variance: 0.25 * 0.25,
+    variance: 0.125,
     rated: 0,
   );
 

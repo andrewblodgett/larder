@@ -174,14 +174,21 @@ regression with weight 1/Var(v̂). This replaces the β slider from the first dr
 if your reading behavior predicts your ratings well, σ_ẽ is small and behavior counts
 nearly as much as a rating; if it doesn't, ratings dominate. Your data decides, and
 it re-decides every refit. If you never rate anything, the implicit weights stay at
-sensible defaults (0.45, 0.35, 0.20) and everything still works.
+their defaults (0.55, 0, 0) and everything still works.
+
+The defaults say that a post read to the end was fine (3 stars), and that only a
+rating makes a favorite. Dwell and eagerness measure how well a post held your
+attention, not how glad you were to have read it, so they start at 0 and count
+only as far as your ratings bear them out. (They were 0.45, 0.35 and 0.20, which
+made any post you finished promptly worth 4½ stars.)
 
 **Seen but never opened:** v̂ = 0, with weight proportional to how likely you were to
 have looked at that row. That probability is also estimated from data: the
 click-through rate by row position, pooled across sessions. Without these weak
 negatives the model only learns from posts you clicked, which biases it. Their
-variance, at a row you surely looked at, is twice σ_ẽ²'s default and fixed: how well
-your reading predicts your ratings says nothing about what a skip means.
+variance, at a row you surely looked at, is the same as σ_ẽ²'s default, 0.125, and
+fixed: how well your reading predicts your ratings says nothing about what a skip
+means.
 
 **What is left out as noise:**
 
@@ -418,7 +425,7 @@ link resolves, and every footnote reference finds its footnote.
      network for the weights here); gte-small stays.
    - Latent values as above. Reading's weights come from ridge regression on
      rated posts (at least 10), pulled toward the defaults, with τ and the pull
-     chosen by leave-one-out error; until then σ_ẽ = 0.25. Δ for eagerness runs
+     chosen by leave-one-out error; until then σ_ẽ² = 0.125. Δ for eagerness runs
      from when Larder first saw the post. Click-through by row is pooled into
      widening bands and kept non-increasing.
    - Each judged post counts with weight 1 / (σ² + Var(v̂)) rather than

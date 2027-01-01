@@ -70,7 +70,8 @@ from an average reading speed and learns yours from the posts you read to the
 end, along with which blogs are slower going and what pictures, tables, math and
 code add. At the end of a post you can rate it out of five stars, with halves
 (point at the left half of a star for the half); click the rating again to take
-it away. Ratings are optional, and teach the ranking.
+it away. Ratings are optional, and teach the ranking the most: without one, a
+post you finish counts as three stars, fine but no favorite.
 
 Larder notes how far you get through each post and how long you spend reading
 it (only while the window has focus and you have done something in the last

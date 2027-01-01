@@ -176,7 +176,7 @@ class Neighbours {
   static const count = 10;
 
   /// Added to each judged post's variance when weighing it, so that a rating
-  /// counts about twice as much as reading alone rather than sixty times.
+  /// counts about three times as much as reading alone rather than a hundred.
   static const _varianceFloor = 0.05;
 
   /// [values] by post id: (vector, value, variance). The vectors are reduced
