@@ -183,13 +183,16 @@ class _EndOfHome extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final small = Look.of(context).type.small;
+    final look = Look.of(context);
+    final small = look.type.small;
+    // The size of the sentence it ends, and a color that sets it apart.
+    final link = small.copyWith(color: look.isCosmic ? look.colors.accentText : look.colors.ink);
     return Padding(
       padding: const EdgeInsets.only(top: 32),
       child: Wrap(
         children: [
           Text("That's all for today. Every post is on ", style: small),
-          TextLink('Blogs', onTap: onBlogs),
+          TextLink('Blogs', style: link, onTap: onBlogs),
         ],
       ),
     );
